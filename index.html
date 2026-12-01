@@ -321,7 +321,7 @@ function buildRoute(i){
   segment.endSpeed=Math.min(segment.endSpeed,Math.sqrt(next.endSpeed**2+2*1.4*next.len));
  }
  return {segments,k,dist,wait:0,speed,period,feet:footState(i),velocity:speed,phase:(i*.81)%fullTurn,stride:1,
-  lateral:0,pass:0,passHold:0,pace:1,look:null};
+  lateral:0,offsetX:0,offsetY:0,pass:0,passHold:0,pace:1,look:null};
 }
 const routes=people.map((_,i)=>buildRoute(i));
 function angleDelta(target,current){return Math.atan2(Math.sin(target-current),Math.cos(target-current))}
@@ -398,7 +398,41 @@ function neutralFoot(px,py,heading,side){
 function resetFeet(g,px,py,heading){
  g.feet=[neutralFoot(px,py,heading,0),neutralFoot(px,py,heading,1)];
  g.x=px;g.y=py;g.vx=g.vy=g.amount=g.shift=g.lower=0;g.active=-1;g.elapsed=0;
+ g.intent=g.lastHeading=heading;g.turnWeight=g.turnSign=0;
  g.atRest=true;g.hold=0;g.next=g.seed&1;g.phase=g.next?0:.5;
+}
+const limit=(v,r)=>Math.max(-r,Math.min(r,v));
+// A stance leg can accommodate a little rotation. A larger change of bearing
+// waits for the next contact, so the pelvis never spins over a backwards shoe.
+function steerBody(g,h,wanted,dt){
+ let error=angleDelta(wanted,h);
+ if(Math.abs(error)>Math.PI-.07 && g.turnSign)error=Math.abs(error)*g.turnSign;
+ if(Math.abs(error)>.12)g.turnSign=Math.sign(error);
+ g.intent=h+error;
+ const support=g.active>=0?1-g.active:1-g.next;
+ const foot=g.feet[support];
+ let advance=limit(error*(1-Math.exp(-10*dt)),2.9*dt);
+ if(foot){
+  const twist=angleDelta(h,foot.yaw);
+  if(advance*twist>=0)advance=limit(advance,Math.max(0,.62-Math.abs(twist)));
+ }
+ return h+advance;
+}
+// Work in the shoes' shared frame. The projected envelopes reserve space
+// for both toe boxes. Taper that width smoothly as one foot clears the other.
+function clearSwingLane(f,other,side){
+ const mid=other.yaw+.5*angleDelta(f.yaw,other.yaw);
+ const c=Math.cos(mid),s=Math.sin(mid),half=.5*angleDelta(f.yaw,other.yaw);
+ const ch=Math.cos(half),sh=Math.sin(half);
+ const dx=f.x-other.x,dy=f.y-other.y;
+ const along=dx*c+dy*s;
+ const lateral=side*(-dx*s+dy*c+.128*sh);
+ const a=Math.abs(sh);
+ const foreExtent=2*(.177*ch+.111*a)+.012;
+ const sideExtent=2*(.111*ch+.177*a)+.012;
+ const overlap=1-ease01((Math.abs(along)-foreExtent)/.16);
+ const shift=Math.max(0,.102+(sideExtent-.102)*overlap-lateral);
+ f.x-=side*s*shift;f.y+=side*c*shift;
 }
 // The flat reference position of a planted shoe is stored in street coordinates.
 // It changes only when that shoe takes a step, including during starts, turns, and stops.
@@ -413,7 +447,15 @@ function advanceFeet(g,px,py,heading,dt,period,cruise){
  g.vx+=(dx/dt*cap-g.vx)*gain;g.vy+=(dy/dt*cap-g.vy)*gain;
  g.amount=stepAmount(g.amount,distance,dt,cruise);
  const walking=speed>.045 || Math.hypot(g.vx,g.vy)>.12;
- const half=period*.5,double=half*.15;
+ const angularSpeed=Math.abs(angleDelta(heading,g.lastHeading))/dt;
+ g.lastHeading=heading;
+ const remaining=angleDelta(g.intent,heading);
+ const pivot=Math.max(ease01(Math.abs(remaining)/.94),ease01(angularSpeed/2.25));
+ g.turnWeight+=(pivot-g.turnWeight)*(1-Math.exp(-14*dt));
+ const turn=g.turnWeight,half=period*.5,double=half*(.15-.074*turn);
+ const stepping=walking || pivot>.07;
+ const requestedAmount=Math.max(g.amount,.52*turn);
+ g.amount+=(requestedAmount-g.amount)*(1-Math.exp(-12*dt));
  const c=Math.cos(heading),s=Math.sin(heading);
  for(let i=0;i<2;i++){
   if(i===g.active)continue;
@@ -426,21 +468,22 @@ function advanceFeet(g,px,py,heading,dt,period,cruise){
  }
  if(g.active<0){
   g.hold-=dt;
-  if(!walking && g.amount<.09)g.atRest=true;
+  if(!stepping && g.amount<.09)g.atRest=true;
   let i=g.next;
   const drift=j=>{
    const f=g.feet[j],l=j?footSpacing:-footSpacing;
    return Math.hypot(f.x-px+s*l,f.y-py-c*l)+.10*Math.abs(angleDelta(heading,f.yaw));
   };
-  if(!walking && drift(i)<.048)i=1-i;
-  if(g.hold<=0 && (walking || drift(i)>.051)){
+  if(g.atRest && pivot>.25 && Math.abs(remaining)>.2)i=remaining>0?1:0;
+  else if(!stepping && drift(i)<.048)i=1-i;
+  if(g.hold<=0 && (stepping || drift(i)>.051)){
    const f=g.feet[i];
    g.active=i;g.startX=f.x;g.startY=f.y;g.startYaw=f.yaw;
    g.startRoll=f.roll;g.startBase=groundUnderFoot(f.x,f.y);
    // From feet together, transfer weight with a short first step before taking a full stride.
-   g.duration=walking?(g.atRest?half*.45:half-double):.30;
-   if(walking)g.atRest=false;
-   g.elapsed=0;g.stepStrength=walking?Math.max(.32,g.amount):.21;
+   g.duration=stepping?(g.atRest?half*.45:half-double):.30;
+   if(stepping)g.atRest=false;
+   g.elapsed=0;g.stepStrength=stepping?Math.max(.32,g.amount):.21;
    g.targetX=NaN;g.targetYaw=heading;
   }
  }
@@ -448,35 +491,66 @@ function advanceFeet(g,px,py,heading,dt,period,cruise){
   const i=g.active,f=g.feet[i],lateral=i?footSpacing:-footSpacing;
   const planted=g.feet[1-i],otherSide=i?-footSpacing:footSpacing;
   const trailing=Math.hypot(planted.x-px+s*otherSide,planted.y-py-c*otherSide);
-  const tempo=walking?1+1.8*ease01((trailing-.25)/.13):1;
-  g.elapsed=Math.min(g.duration,g.elapsed+dt*tempo);
-  const u=g.elapsed/g.duration,remain=g.duration-g.elapsed;
+  const tempo=Math.max(1+1.25*turn,walking?1+1.8*ease01((trailing-.25)/.13):1);
+  const oldU=g.elapsed/g.duration;
+  let u=Math.min(1,oldU+dt*tempo/g.duration);
+  const remain=g.duration*(1-u);
   // Re-aim a free foot early in its arc. Hold its destination through heel contact.
   if(u<.78 || !Number.isFinite(g.targetX)){
-   const horizon=walking?remain+half*.49:0;
-   g.targetX=px-s*lateral+g.vx*horizon;
-   g.targetY=py+c*lateral+g.vy*horizon;
-   g.targetYaw=heading;
+   const horizon=walking?(remain/tempo+half*(.49-.24*turn)):0;
+   const lookAhead=limit(remaining,.50);
+   // Open the new foot towards the exit, without asking one step to make a U-turn.
+   const landingYaw=planted.yaw+limit(angleDelta(heading+lookAhead,planted.yaw),1.02);
+   const curve=lookAhead*.48,co=Math.cos(curve),si=Math.sin(curve);
+   const lane=lateral*(1+.21*turn);
+   const tx=px-Math.sin(landingYaw)*lane+(co*g.vx-si*g.vy)*horizon;
+   const ty=py+Math.cos(landingYaw)*lane+(si*g.vx+co*g.vy)*horizon;
+   if(!Number.isFinite(g.targetX)){
+    g.targetYaw=landingYaw;g.targetX=tx;g.targetY=ty;
+   }else{
+    const dx=tx-g.targetX,dy=ty-g.targetY;
+    const gain=Math.min(1,1.25*dt/Math.max(.001,Math.hypot(dx,dy)));
+    g.targetX+=dx*gain;g.targetY+=dy*gain;
+    g.targetYaw+=limit(angleDelta(landingYaw,g.targetYaw),3.3*dt);
+   }
   }
-  const blend=ease01(u);
-  f.x=g.startX+(g.targetX-g.startX)*blend;
-  f.y=g.startY+(g.targetY-g.startY)*blend;
-  f.yaw=g.startYaw+angleDelta(g.targetYaw,g.startYaw)*ease01(u);
+  const oldX=f.x,oldY=f.y,oldYaw=f.yaw,side=i?1:-1;
+  function swingAt(t){
+   const blend=ease01(t),arc=side*.040*turn*Math.sin(Math.PI*t)**2;
+   f.yaw=g.startYaw+angleDelta(g.targetYaw,g.startYaw)*blend;
+   f.x=g.startX+(g.targetX-g.startX)*blend-Math.sin(f.yaw)*arc;
+   f.y=g.startY+(g.targetY-g.startY)*blend+Math.cos(f.yaw)*arc;
+   clearSwingLane(f,planted,side);
+  }
+  // Pace the actual curved sole path, including its extra distance around the other shoe.
+  // Heel contact, swing height and the phase of the torso all follow this same clock.
+  const budget=2.65*dt;
+  swingAt(u);
+  if(Math.hypot(f.x-oldX,f.y-oldY)>budget || Math.abs(angleDelta(f.yaw,oldYaw))>4.6*dt){
+   let lo=oldU,hi=u;
+   for(let j=0;j<6;j++){
+    const trial=(lo+hi)*.5;swingAt(trial);
+    if(Math.hypot(f.x-oldX,f.y-oldY)>budget || Math.abs(angleDelta(f.yaw,oldYaw))>4.6*dt)hi=trial;
+    else lo=trial;
+   }
+   u=lo;swingAt(u);
+  }
+  g.elapsed=u*g.duration;
   const reach=Math.hypot(g.targetX-g.startX,g.targetY-g.startY);
   const strength=Math.min(g.stepStrength,Math.max(.17,reach/.66));
   const trail=-.40*strength,heel=.12*strength;
   if(u<.20)f.roll=g.startRoll+(trail-g.startRoll)*ease01(u/.20);
   else f.roll=trail+(heel-trail)*ease01((u-.20)/.63);
   // Clearance is measured at the bottom of the actual sole; it stays low as the leg passes the body.
-  f.lift=(.013+.024*strength)*Math.sin(Math.PI*u)**2*(1.22-.44*u);
-  const landing=groundUnderFoot(g.targetX,g.targetY);
+  f.lift=(.013+.024*strength+.024*turn)*Math.sin(Math.PI*u)**2*(1.22-.44*u);
+  const landing=groundUnderFoot(f.x,f.y);
   const elevation=landing>g.startBase?ease01(u/.42):ease01((u-.56)/.44);
   f.base=Math.max(groundUnderFoot(f.x,f.y),g.startBase+(landing-g.startBase)*elevation);
   g.phase=((i===0?.5:0)+(double+u*(half-double))/period)%1;
   if(u>=1){
    f.age=0;f.lift=0;f.landingRoll=f.roll;g.next=1-i;g.active=-1;g.hold=double;
   }
- }else if(walking){
+ }else if(stepping){
   g.phase=((g.next===0?.5:0)+unit(1-g.hold/double)*double/period)%1;
  }
  // BV1454y1v7fc, contact / down / passing / up / next contact (poses 1, 4, 7, 10, 13).
@@ -552,10 +626,13 @@ function writeWalkPose(data,at,g,white=false){
   const swing=ease01(g.feet[i].lift/.030);
   const available=Math.max(0,thigh*thigh-along*along);
   const arch=Math.min(.043+.059*swing,available/Math.sqrt(available+.00016));
-  const projection=arch/Math.max(.12,Math.sqrt(Math.max(0,1-ux*ux)));
-  data[k]=hipX+along*ux+(1-ux*ux)*projection;
-  data[k+1]=hipY+along*uy-ux*uy*projection;
-  data[k+2]=hipZ+along*uz-ux*uz*projection;
+  // Follow the ankle's bearing gradually through the shin and thigh.
+  const bendYaw=azimuth+.52*angleDelta(data[at+17+i],azimuth);
+  const bx=Math.cos(bendYaw),by=Math.sin(bendYaw),dot=ux*bx+uy*by;
+  const projection=arch/Math.max(.12,Math.sqrt(Math.max(0,1-dot*dot)));
+  data[k]=hipX+along*ux+(bx-ux*dot)*projection;
+  data[k+1]=hipY+along*uy+(by-uy*dot)*projection;
+  data[k+2]=hipZ+along*uz-uz*dot*projection;
  }
 
  for(let i=0;i<2;i++){
@@ -605,7 +682,16 @@ function updateWalkers(dt){
   const r=routes[i],person=people[i],current=r.segments[r.k];
   r.passHold=Math.max(0,r.passHold-dt);
   const stopped=r.wait>0;
-  const goal=stopped?0:Math.min(r.speed*r.pace,Math.sqrt(current.endSpeed**2+2*1.4*Math.max(0,current.len-r.dist)));
+  // Look into the next segment on approach. At a hairpin the feet finish
+   // their turn before the route starts pulling the hips in the opposite direction.
+   let aim=current.heading;
+   if(current.len-r.dist<.18 && !current.pause){
+    const next=r.segments[(r.k+1)%r.segments.length];
+    aim+=.5*ease01(1-(current.len-r.dist)/.18)*angleDelta(next.heading,aim);
+   }
+   const headingError=Math.abs(angleDelta(aim,person[3]));
+   const bendSpeed=1-ease01((headingError-.38)/1.62);
+   const goal=stopped?0:Math.min(r.speed*r.pace*bendSpeed,Math.sqrt(current.endSpeed**2+2*1.4*Math.max(0,current.len-r.dist)));
   r.velocity+=Math.max(-1.7*dt,Math.min(1.12*dt,goal-r.velocity));
   r.wait=Math.max(0,r.wait-dt);
   let travel=stopped?0:r.velocity*dt,k=r.k,dist=r.dist,arrived=null;
@@ -616,24 +702,41 @@ function updateWalkers(dt){
    if(seg.pause){arrived=seg;break}
   }
   const seg=r.segments[k],t=dist/seg.len,bx=seg.a[0]+seg.dx*t,by=seg.a[1]+seg.dy*t;
-  let lateral=r.lateral+((r.wait>0||arrived?0:r.pass)-r.lateral)*(1-Math.exp(-3.8*dt));
-  let px=bx+seg.dy/seg.len*lateral,py=by-seg.dx/seg.len*lateral;
-  if(Math.abs(lateral)>.001&&!streetClear(px,py)){px=bx;py=by;lateral=0}
+  // Keep the passing offset in street coordinates. Rotating an old scalar
+  // offset by a sharp new segment tangent would throw the walker across the lane.
+  const pass=r.wait>0||arrived?0:r.pass;
+  const normalX=seg.dy/seg.len,normalY=-seg.dx/seg.len;
+  const changeX=normalX*pass-r.offsetX,changeY=normalY*pass-r.offsetY;
+  const gain=Math.min(1-Math.exp(-3.8*dt),.64*dt/Math.max(.001,Math.hypot(changeX,changeY)));
+  let offsetX=r.offsetX+gain*changeX,offsetY=r.offsetY+gain*changeY;
+  let px=bx+offsetX,py=by+offsetY;
+  if((Math.abs(offsetX)+Math.abs(offsetY)>.001)&&!streetClear(px,py)){
+   // Stay on the last clear point while the path and offset converge at a doorway.
+   const dx=bx-person[0],dy=by-person[1],step=Math.min(1,r.speed*dt/Math.max(.001,Math.hypot(dx,dy)));
+   px=person[0]+dx*step;py=person[1]+dy*step;
+   if(!streetClear(px,py)){px=person[0];py=person[1]}
+   offsetX=px-bx;offsetY=py-by;
+  }
+  const oldX=person[0],oldY=person[1];
   const fromPlayer=(person[0]-x)**2+(person[1]-y)**2,toPlayer=(px-x)**2+(py-y)**2;
   if(dt&&toPlayer<.51**2&&toPlayer<fromPlayer){
    r.velocity=0;
    // A blocked walker can still take a lateral step to get around the player.
-   const shift=lateral-r.lateral,ax=person[0]+current.dy/current.len*shift,ay=person[1]-current.dx/current.len*shift;
-   if(streetClear(ax,ay)&&(ax-x)**2+(ay-y)**2>fromPlayer){person[0]=ax;person[1]=ay;r.lateral=lateral}
+   const ax=oldX+offsetX-r.offsetX,ay=oldY+offsetY-r.offsetY;
+   if(streetClear(ax,ay)&&(ax-x)**2+(ay-y)**2>fromPlayer){person[0]=ax;person[1]=ay;r.offsetX=offsetX;r.offsetY=offsetY}
   }else{
-   r.k=k;r.dist=dist;r.lateral=lateral;
+   r.k=k;r.dist=dist;r.offsetX=offsetX;r.offsetY=offsetY;
    if(arrived){r.wait=arrived.pause+(i%3)*.45;r.velocity=0;r.look=arrived.look??Math.PI/2}
    person[0]=px;person[1]=py;
   }
   person[2]=floorHeight(person[0],person[1]);
-  const target=r.wait>0?r.look:r.segments[r.k].heading;
-  person[3]=dt?person[3]+angleDelta(target,person[3])*(1-Math.exp(-(r.wait>0?3.5:10)*dt)):seg.heading;
-advanceFeet(r.feet,person[0],person[1],person[3],dt,r.period,r.speed);
+  r.lateral=r.offsetX*normalX+r.offsetY*normalY;
+  const routeAim=current===r.segments[r.k]?aim:r.segments[r.k].heading;
+  const dx=person[0]-oldX,dy=person[1]-oldY;
+  const travelAim=routeAim+.77*angleDelta(Math.atan2(dy,dx),routeAim);
+  const target=r.wait>0?r.look:(Math.hypot(dx,dy)>.13*dt?travelAim:routeAim);
+   person[3]=dt?steerBody(r.feet,person[3],target,dt):seg.heading;
+   advanceFeet(r.feet,person[0],person[1],person[3],dt,r.period,r.speed);
   r.phase=fullTurn*r.feet.phase;r.stride=r.feet.amount;
  }
 }
@@ -732,13 +835,20 @@ function move(dt){
  const forward=stickForward+Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
  const side=stickSide+Number(keys.has('KeyD'))-Number(keys.has('KeyA'));
  const length=Math.hypot(forward,side);
- if(length<.015){travelBasis=null;playerSpeed=0;return}
- // Lock the input's reference direction for one gesture so a following camera cannot turn a straight path into a circle.
+ if(length<.015){
+  travelBasis=null;playerSpeed=0;
+  facing=steerBody(playerWalk,facing,preview?.bodyHeading??facing,dt);
+  return;
+ }
  if(travelBasis===null)travelBasis=yaw;
- const speed=playerWalkSpeed*Math.min(1,length);
- playerSpeed+=Math.max(-dt*7,Math.min(dt*5.8,speed-playerSpeed));
- const step=playerSpeed*dt/length,sin=Math.sin(travelBasis),cos=Math.cos(travelBasis);
- const dx=step*(forward*sin+side*cos),dy=step*(forward*cos-side*sin);
+ const sin=Math.sin(travelBasis),cos=Math.cos(travelBasis);
+ const aim=Math.atan2(forward*cos-side*sin,forward*sin+side*cos);
+ facing=steerBody(playerWalk,facing,aim,dt);
+ const bend=Math.abs(angleDelta(aim,facing));
+ const speed=playerWalkSpeed*Math.min(1,length)*(1-ease01((bend-.25)/1.68));
+ playerSpeed+=limit(speed-playerSpeed,(speed<playerSpeed?3.5:2.8)*dt);
+ const direction=facing+limit(angleDelta(aim,facing),.16);
+ const dx=playerSpeed*dt*Math.cos(direction),dy=playerSpeed*dt*Math.sin(direction);
  const ox=x,oy=y;
  if(canWalk(x+dx,y))x+=dx;
  if(canWalk(x,y+dy))y+=dy;
@@ -746,6 +856,13 @@ function move(dt){
   const direction=Math.atan2(x-ox,y-oy);
   wantedYaw+=angleDelta(direction,wantedYaw)*(1-Math.exp(-4.5*dt));
  }
+}
+function updatePlayer(dt){
+ const ox=x,oy=y;
+ move(dt);
+ advancePreview(dt,Math.hypot(x-ox,y-oy)>.00001);
+ advanceFeet(playerWalk,x,y,facing,dt,referencePeriod,playerWalkSpeed);
+ playerStride=playerWalk.amount;playerPhase=fullTurn*playerWalk.phase;
 }
 function drawMap(){ctx.clearRect(0,0,200,200);ctx.save();ctx.translate(100,64);ctx.scale(2.46,-2.46);ctx.fillStyle='#6c825d';ctx.fillRect(-25,21.5,50,1);ctx.fillStyle='#b5a48c';for(const [l,s,r,n] of blocks)ctx.fillRect(l,Math.max(s,-50),r-l,Math.min(n,21)-Math.max(s,-50));ctx.fillStyle='#ffcf70';for(const [,a,b] of spots){ctx.beginPath();ctx.arc(a,b,1.75,0,Math.PI*2);ctx.fill()}ctx.translate(x,y);ctx.rotate(-yaw);ctx.fillStyle='#efad3980';ctx.beginPath();ctx.moveTo(0,0);ctx.arc(0,0,16,.8,2.35);ctx.fill();ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(0,0,2.8,0,7);ctx.fill();ctx.restore()}
 function renderer(){const gl=view.getContext('webgl2',{alpha:false});if(!gl)throw Error('需要启用 WebGL 2 才能进入街区');
@@ -809,8 +926,11 @@ vec3 limb=torso;
 if(legWeight>0.){
  vec3 leg=shoe;
  if(pos.z>.123){
-  vec3 thigh=fitSection(pos,side,mid,hip,.30,.54);
-  vec3 lower=fitSection(pos,side,ankle,mid,.08,.30);
+  vec3 cloth=pos;
+  float legYaw=mix(footYaw,hipYaw,smoothstep(.10,.54,pos.z));
+  cloth.xy=rotateJoint(vec2(pos.x,pos.y-side*.129),legYaw)+vec2(0.,side*.129);
+  vec3 thigh=fitSection(cloth,side,mid,hip,.30,.54);
+  vec3 lower=fitSection(cloth,side,ankle,mid,.08,.30);
   vec3 fitted=mix(lower,thigh,smoothstep(.245,.36,pos.z));
   leg=mix(shoe,fitted,smoothstep(.123,.185,pos.z));
  }
@@ -985,12 +1105,10 @@ const streetTexture=gl.createTexture();const portraitTex=gl.createTexture();let 
 function uploadPhotos(){if(version===headVersion)return;gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,portraitTex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,heads);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.activeTexture(gl.TEXTURE0);version=headVersion}
 const tide=gl.getUniformLocation(prog,'tide'),eye=gl.getUniformLocation(prog,'eye'),angle=gl.getUniformLocation(prog,'angle'),scale=gl.getUniformLocation(prog,'scale');const img=new Image();img.onload=()=>{gl.bindTexture(gl.TEXTURE_2D,streetTexture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,img);gl.generateMipmap(gl.TEXTURE_2D);gl.enable(gl.DEPTH_TEST);gl.clearColor(.47,.66,.80,1);let last=performance.now();
 function draw(now){gl.uniform1f(tide,now*.00075);gl.uniform1f(displayPhase,reducedDisplay.matches?0:(now*.00029)%(Math.PI*2));
-const dt=Math.min(.12,(now-last)/1000);last=now;updateWalkers(dt);
-followReach+=(zoomReach-followReach)*(1-Math.exp(-12*dt));const ox=x,oy=y;move(dt);const distance=Math.hypot(x-ox,y-oy);
-advancePreview(dt,distance>.00001);
-if(distance>.00001){const desired=Math.atan2(y-oy,x-ox);facing+=Math.atan2(Math.sin(desired-facing),Math.cos(desired-facing))*(1-Math.exp(-13*dt))}
-advanceFeet(playerWalk,x,y,facing,dt,referencePeriod,playerWalkSpeed);
-playerStride=playerWalk.amount;playerPhase=fullTurn*playerWalk.phase;
+const dt=Math.max(0,Math.min(.12,(now-last)/1000));last=now;
+ const ticks=Math.max(1,Math.ceil(dt*30));
+ for(let i=0;i<ticks;i++){const step=dt/ticks;updateWalkers(step);updatePlayer(step)}
+ followReach+=(zoomReach-followReach)*(1-Math.exp(-12*dt));
 uploadWalkers();uploadPhotos();const ratio=Math.min(devicePixelRatio,2),w=Math.round(view.clientWidth*ratio),h=Math.round(view.clientHeight*ratio);if(view.width!==w||view.height!==h){view.width=w;view.height=h}gl.viewport(0,0,w,h);const sidewalk=blocks.some(([l,s,r,n])=>x>l-1.45&&x<r+1.45&&y>s-1.45&&y<n+1.45);const look=focusPhoto();gl.uniform3fv(eye,look?.eye??cameraPosition());gl.uniform2f(angle,look?.yaw??yaw,look?.pitch??pitch);gl.uniform2f(scale,1.44*h/w,1.44);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.bindVertexArray(street);gl.bindTexture(gl.TEXTURE_2D,streetTexture);gl.uniform1i(crowdFlag,0);gl.drawArrays(gl.TRIANGLES,0,verts.length/6);gl.bindVertexArray(facadeVao);gl.drawElements(gl.TRIANGLES,facadeIndices.length,gl.UNSIGNED_INT,0);
 gl.bindVertexArray(additionsVao);gl.bindTexture(gl.TEXTURE_2D,galleryTexture);
 gl.drawElements(gl.TRIANGLES,placedFaces.length,gl.UNSIGNED_INT,0);
@@ -1062,9 +1180,9 @@ function beginLookPreview(whileWalking=false){
   if(clear>bestClear){best=h;bestClear=clear}
   if(clear>=2.16)break;
  }
- if(!whileWalking)facing=-Math.PI/2-best;
+ const bodyHeading=whileWalking?null:-Math.PI/2-best;
  const delta=Math.atan2(Math.sin(best-yaw),Math.cos(best-yaw));
- preview={front:yaw+delta,amount:preview?.amount??0,held:true,showFor:whileWalking?.75:0};
+ preview={bodyHeading,front:yaw+delta,amount:preview?.amount??0,held:true,showFor:whileWalking?.75:0};
 }
 function advancePreview(dt,moved){
  if(!preview)return;
