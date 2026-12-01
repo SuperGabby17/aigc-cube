@@ -245,18 +245,16 @@ spotMenu.onchange=()=>{if(spotMenu.value!=='')jump(+spotMenu.value);spotMenu.val
 map.onclick=e=>{const rect=map.getBoundingClientRect(),mx=((e.clientX-rect.left)/rect.width*200-100)/2.46,my=(64-(e.clientY-rect.top)/rect.height*200)/2.46;
 let closest=0;spots.forEach((p,i)=>{if(Math.hypot(mx-p[1],my-p[2])<Math.hypot(mx-spots[closest][1],my-spots[closest][2]))closest=i});jump(closest)};
 
-// CMU Graphics Lab, trial 16_15 (120 Hz). Average of three complete strides, sampled in degrees.
-const hipCycle=[14.1,8.3,-4.3,-16,-25.7,-31,-30.7,-28.4,-28,-24,-16.1,-9.5,-5.4,-1.1,5,11.5];
-const kneeCycle=[18.9,38,60.5,71.7,68.6,52.6,27.1,13.4,22,24.8,21.5,19.7,21.3,21.1,16.3,12.6];
-function poseLegs(data,at,phase){
- const cycle=phase*8/Math.PI,whole=Math.floor(cycle),fraction=cycle-whole;
- for(let side=0;side<2;side++){
-  const a=(whole+side*8)&15,b=(a+1)&15;
-  const hip=hipCycle[a]+fraction*(hipCycle[b]-hipCycle[a]);
-  const knee=kneeCycle[a]+fraction*(kneeCycle[b]-kneeCycle[a]);
-  data[at+2*side]=(-hip-4)*rad;
-  data[at+2*side+1]=-Math.max(0,knee-12)*rad*.87;
- }
+// Walking rhythm adapted from the figures in the animated Qingming scroll.
+const fullTurn=2*Math.PI, playerWalkSpeed=1.04, playerCycleLength=.85;
+function walkPhase(phase,distance,cycleLength,amount){
+ return (phase+fullTurn*distance/(cycleLength*Math.max(.24,amount)))%fullTurn;
+}
+function stepAmount(previous,distance,dt,cruiseSpeed){
+ if(!dt)return previous;
+ const target=Math.min(1,distance/(dt*cruiseSpeed));
+ const amount=previous+(target-previous)*(1-Math.exp(-9*dt));
+ return amount<.001?0:amount;
 }
 let facing=Math.PI/2-yaw,playerPhase=0,playerStride=0,playerSpeed=0;
 function pavement(a,b){return (blocks.some(([l,s,r,n])=>a>l-1.45&&a<r+1.45&&b>s-1.45&&b<n+1.45)?.13:0)}
@@ -311,7 +309,8 @@ function buildRoute(i){
  }).filter(seg=>seg.len>.00001);
  let dist=segments.reduce((sum,seg)=>sum+seg.len,0)*((.4103+i*.618033989)%1),k=0;
  while(k<segments.length-1&&dist>=segments[k].len)dist-=segments[k++].len;
- const speed=.80+(i*37%49)/100;
+ const speed=.68+(i*37%49)*.0064;
+ const cycleLength=.71+(i*17%23)*.004;
  // Work backwards from turns and stops so braking starts on the approach.
  for(let j=0;j<segments.length;j++){
   const segment=segments[j],next=segments[(j+1)%segments.length];
@@ -322,7 +321,7 @@ function buildRoute(i){
   const segment=segments[j%segments.length],next=segments[(j+1)%segments.length];
   segment.endSpeed=Math.min(segment.endSpeed,Math.sqrt(next.endSpeed**2+2*1.4*next.len));
  }
- return {segments,k,dist,wait:0,speed,velocity:speed,phase:i*.81,stride:1,
+ return {segments,k,dist,wait:0,speed,cycleLength,velocity:speed,phase:(i*.81)%fullTurn,stride:1,
   lateral:0,pass:0,passHold:0,pace:1,look:null};
 }
 const routes=people.map((_,i)=>buildRoute(i));
@@ -343,15 +342,45 @@ function curbHeight(px,py){
  const t=Math.max(0,Math.min(1,.5+edge/.44));
  return .13*t*t*(3-2*t)+(shopFloor(px,py)?.021:0);
 }
-function groundPose(data,at){
- const px=data[at],py=data[at+1],floor=data[at+2],heading=data[at+3],stride=data[at+5];
+const hipHeight=.52,kneeHeight=.29,ankleHeight=.08;
+const thighLength=hipHeight-kneeHeight,calfLength=kneeHeight-ankleHeight;
+const legLength=thighLength+calfLength,stanceFraction=.59;
+// Shared scratch space for the pair of ankles, filled synchronously before each instanced draw.
+const ankleX=[0,0],ankleZ=[0,0];
+function writeWalkPose(data,at,cycleLength){
+ const px=data[at],py=data[at+1],ground=data[at+2],heading=data[at+3];
+ const phase=data[at+4]/fullTurn,amount=data[at+5];
  const c=Math.cos(heading),s=Math.sin(heading);
- data[at+11]=curbHeight(px,py)-floor;
+ let pelvis=curbHeight(px,py)-ground-.009*amount;
  for(let side=0;side<2;side++){
-  const hip=data[at+7+2*side]*stride,knee=data[at+8+2*side]*stride;
-  const forward=.055+.25*Math.sin(hip)+.27*Math.sin(hip+knee),lateral=side?.15:-.15;
-  const fx=px+c*forward-s*lateral,fy=py+s*forward+c*lateral;
-  data[at+12+side]=Math.max(floorHeight(fx,fy),curbHeight(fx,fy))-floor;
+  const t=(phase+side*.5)%1;
+  let travel=stanceFraction*.5-t,lift=0,roll=0;
+  if(t<stanceFraction){
+   // The body advances over the supporting shoe. The heel settles first and lifts just before toe-off.
+   const stance=t/stanceFraction;
+   roll=.068*Math.max(0,1-stance/.23)**2-.12*Math.max(0,(stance-.70)/.30)**2;
+  }else{
+   const swing=(t-stanceFraction)/(1-stanceFraction);
+   travel+=swing*swing*(3-2*swing);
+   lift=.046*Math.sin(Math.PI*swing)**2;
+   roll=-.12*Math.cos(Math.PI*swing)+(.068-.12)*swing;
+  }
+  roll*=amount;
+  const forward=travel*cycleLength*amount,sideways=side?.135:-.135;
+  const fx=px+c*forward-s*sideways,fy=py+s*forward+c*sideways;
+  // Roll about the heel or toe; both shapes use the same ankle pivots.
+  const edgeLift=Math.max(.112*Math.sin(roll),-.23*Math.sin(roll));
+  const height=Math.max(floorHeight(fx,fy),curbHeight(fx,fy))-ground+lift*amount+edgeLift;
+  ankleX[side]=forward;ankleZ[side]=height;data[at+12+side]=roll;
+  pelvis=Math.min(pelvis,height+Math.sqrt(Math.max(.001,legLength**2-forward**2))-legLength);
+ }
+ data[at+11]=pelvis;
+ for(let side=0;side<2;side++){
+  const forward=ankleX[side],down=legLength+pelvis-ankleZ[side];
+  const cosine=(forward*forward+down*down-thighLength**2-calfLength**2)/(2*thighLength*calfLength);
+  const bend=-Math.acos(Math.max(-1,Math.min(1,cosine)));
+  const thigh=Math.atan2(forward,down)-Math.atan2(calfLength*Math.sin(bend),thighLength+calfLength*cosine);
+  data[at+7+2*side]=thigh;data[at+8+2*side]=bend;
  }
 }
 let trafficClock=0;
@@ -409,6 +438,7 @@ function updateWalkers(dt){
   let lateral=r.lateral+((r.wait>0||arrived?0:r.pass)-r.lateral)*(1-Math.exp(-3.8*dt));
   let px=bx+seg.dy/seg.len*lateral,py=by-seg.dx/seg.len*lateral;
   if(Math.abs(lateral)>.001&&!streetClear(px,py)){px=bx;py=by;lateral=0}
+  const startX=person[0],startY=person[1];
   const fromPlayer=(person[0]-x)**2+(person[1]-y)**2,toPlayer=(px-x)**2+(py-y)**2;
   if(dt&&toPlayer<.51**2&&toPlayer<fromPlayer){
    r.velocity=0;
@@ -418,14 +448,14 @@ function updateWalkers(dt){
   }else{
    r.k=k;r.dist=dist;r.lateral=lateral;
    if(arrived){r.wait=arrived.pause+(i%3)*.45;r.velocity=0;r.look=arrived.look??Math.PI/2}
-   const moved=dt?Math.hypot(px-person[0],py-person[1]):0;
    person[0]=px;person[1]=py;
-   r.phase=(r.phase+2*Math.PI*moved/(.89+.16*r.speed))%(2*Math.PI);
   }
   person[2]=floorHeight(person[0],person[1]);
   const target=r.wait>0?r.look:r.segments[r.k].heading;
   person[3]=dt?person[3]+angleDelta(target,person[3])*(1-Math.exp(-(r.wait>0?3.5:10)*dt)):seg.heading;
-  r.stride+=(Math.min(1,r.velocity/r.speed)-r.stride)*(1-Math.exp(-12*dt));
+  const distance=dt?Math.hypot(person[0]-startX,person[1]-startY):0;
+  r.stride=stepAmount(r.stride,distance,dt,r.speed);
+  r.phase=walkPhase(r.phase,distance,r.cycleLength,r.stride);
  }
 }
 
@@ -527,7 +557,7 @@ function move(dt){
  if(length<.015){travelBasis=null;playerSpeed=0;return}
  // Lock the input's reference direction for one gesture so a following camera cannot turn a straight path into a circle.
  if(travelBasis===null)travelBasis=yaw;
- const speed=1.92*Math.min(1,length);
+ const speed=playerWalkSpeed*Math.min(1,length);
  playerSpeed+=Math.max(-dt*7,Math.min(dt*5.8,speed-playerSpeed));
  const step=playerSpeed*dt/length,sin=Math.sin(travelBasis),cos=Math.cos(travelBasis);
  const dx=step*(forward*sin+side*cos),dy=step*(forward*cos-side*sin);
@@ -544,24 +574,39 @@ function renderer(){const gl=view.getContext('webgl2',{alpha:false});if(!gl)thro
 const prog=gl.createProgram();function shader(kind,source){const sh=gl.createShader(kind);gl.shaderSource(sh,source);gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));gl.attachShader(prog,sh)}
 shader(gl.VERTEX_SHADER,`#version 300 es
 layout(location=0)in vec3 pos;layout(location=1)in vec2 uv;layout(location=2)in float shade;layout(location=3)in vec4 instance;layout(location=4)in vec2 gait;uniform bool crowd,contact;uniform vec3 eye;uniform vec2 angle,scale;out vec2 tex;out float lightness;out vec2 worldXY;layout(location=5)in float faceSlot;layout(location=6)in float armWeight;layout(location=7)in vec4 legs;layout(location=8)in vec3 support;flat out float portraitId;out vec3 headLocal;uniform float tide;
+vec2 rotateJoint(vec2 p,float angle){
+ float c=cos(angle),s=sin(angle);
+ return vec2(c*p.x-s*p.y,s*p.x+c*p.y);
+}
 void main(){portraitId=crowd?faceSlot:-1.;headLocal=pos;vec3 wp=pos;if(contact){
  float h=instance.w;vec2 footprint=pos.xy*vec2(.45,.33);
  wp=instance.xyz+vec3(cos(h)*footprint.x-sin(h)*footprint.y,sin(h)*footprint.x+cos(h)*footprint.y,.007);
  }else if(crowd){float c=cos(instance.w),s=sin(instance.w);
 vec3 limb=pos;
 float side=pos.y<0.?-1.:1.;
-float arm=armWeight;
-float leg=(1.-arm)*(1.-smoothstep(.48,.63,pos.z));
-vec2 joints=side<0.?legs.xy:legs.zw;float swing=joints.x*gait.y*(leg-.72*arm);
+vec2 joints=side<0.?legs.xy:legs.zw;
+float arm=armWeight,leg=(1.-arm)*(1.-smoothstep(.48,.63,pos.z));
 float shin=leg*(1.-smoothstep(.24,.34,pos.z));
-float knee=joints.y*gait.y*shin;
-vec2 below=pos.xz-vec2(0.,.29);
-vec2 bent=vec2(below.x*cos(knee)-below.y*sin(knee),below.x*sin(knee)+below.y*cos(knee))+vec2(0.,.29);
-float pivot=mix(.52,1.0,arm),dz=bent.y-pivot;
-limb.x=bent.x*cos(swing)-dz*sin(swing);
-float bob=.014*gait.y*cos(gait.x*2.);
-limb.z=max(.002,pivot+bent.x*sin(swing)+dz*cos(swing)+bob*(1.-leg));
-limb.z+=mix(support.x,side<0.?support.y:support.z,leg);
+float foot=leg*(1.-smoothstep(.11,.19,pos.z));
+vec2 ankle=vec2(0.,.08),knee=vec2(0.,.29),hip=vec2(0.,.52);
+float shoeRoll=side<0.?support.y:support.z;
+vec2 bent=ankle+rotateJoint(pos.xz-ankle,foot*(shoeRoll-joints.x-joints.y));
+bent=knee+rotateJoint(bent-knee,joints.y*shin);
+bent=hip+rotateJoint(bent-hip,joints.x*leg);
+float time=gait.x+(side<0.?0.:3.14159265);
+float counterSwing=-.143*cos(time-.08)*gait.y;
+vec2 elbow=vec2(.005,.66);
+float forearm=arm*(1.-smoothstep(.59,.73,pos.z));
+bent=elbow+rotateJoint(bent-elbow,forearm*.052*(.5-.5*cos(time))*gait.y);
+vec2 shoulder=vec2(0.,.99);
+bent=shoulder+rotateJoint(bent-shoulder,arm*counterSwing);
+limb.x=bent.x;limb.z=max(.001,bent.y+support.x);
+float torso=(1.-leg)*smoothstep(.43,.92,pos.z);
+float weightShift=-sin(gait.x)*gait.y;
+limb.y+=.009*weightShift*torso;
+float twist=.024*sin(gait.x+.40)*gait.y*torso*(1.-.72*smoothstep(1.05,1.32,pos.z));
+limb.xy=rotateJoint(limb.xy,twist);
+
 wp=vec3(c*limb.x-s*limb.y,s*limb.x+c*limb.y,limb.z)+instance.xyz;}worldXY=wp.xy;if(shade<0.)wp.z+=.042*sin(.35*wp.x+.74*wp.y+tide)+.024*sin(.66*wp.x-.80*wp.y-.78*tide);vec3 d=wp-eye;float h=angle.x,p=angle.y,f=dot(d.xy,vec2(sin(h),cos(h))),z=f*cos(p)+d.z*sin(p);gl_Position=vec4(dot(d.xy,vec2(cos(h),-sin(h)))*scale.x,(d.z*cos(p)-f*sin(p))*scale.y,z*1.00035-.08001,z);tex=contact?pos.xy:uv;lightness=shade;}`);
 shader(gl.FRAGMENT_SHADER,`#version 300 es
 precision highp float;in vec2 tex;in float lightness;in vec2 worldXY;flat in float portraitId;in vec3 headLocal;uniform sampler2D portraits;uniform float tide;uniform sampler2D atlas;uniform vec3 eye;uniform bool contact;uniform sampler2D gallery;uniform bool galleryReady;uniform float displayPhase;out vec4 color;
@@ -701,11 +746,11 @@ function uploadWalkers(){
  const person=people[i],dx=person[0]-eye[0],dy=person[1]-eye[1],z=person[2]+.84-eye[2];
  const forward=dx*sin+dy*cos,depth=cp*forward+sp*z,side=dx*cos-dy*sin,up=cp*z-sp*forward;
  if(dx*dx+dy*dy<1.35*1.35 || depth < -1.15 || Math.abs(side)>Math.max(0,depth)*tanX+1.15*(1+tanX) || Math.abs(up)>Math.max(0,depth)/1.44+2)continue;
- const at=14*(dx*dx+dy*dy<64?nearCount++:--farStart);instanceData.set(person,at);instanceData[at+4]=routes[i].phase;instanceData[at+5]=routes[i].stride;instanceData[at+6]=-1;poseLegs(instanceData,at+7,routes[i].phase);groundPose(instanceData,at);
+ const at=14*(dx*dx+dy*dy<64?nearCount++:--farStart);instanceData.set(person,at);instanceData[at+4]=routes[i].phase;instanceData[at+5]=routes[i].stride;instanceData[at+6]=-1;writeWalkPose(instanceData,at,routes[i].cycleLength);
  }
  const white=playerLook==='white';
  const portraitSlot=hasPortrait?Number(white):-1;
- instanceData.set([x,y,floorHeight(x,y),facing,playerPhase,playerStride,portraitSlot],14*nearCount);poseLegs(instanceData,14*nearCount+7,playerPhase);groundPose(instanceData,14*nearCount);
+ instanceData.set([x,y,floorHeight(x,y),facing,playerPhase,playerStride,portraitSlot],14*nearCount);writeWalkPose(instanceData,14*nearCount,playerCycleLength);
  if(!white)nearCount++;
  gl.bindBuffer(gl.ARRAY_BUFFER,instanceBuffer);gl.bufferSubData(gl.ARRAY_BUFFER,0,instanceData);
 }
@@ -719,8 +764,9 @@ function draw(now){gl.uniform1f(tide,now*.00075);gl.uniform1f(displayPhase,reduc
 const dt=Math.min(.12,(now-last)/1000);last=now;updateWalkers(dt);
 followReach+=(zoomReach-followReach)*(1-Math.exp(-12*dt));const ox=x,oy=y;move(dt);const distance=Math.hypot(x-ox,y-oy);
 advancePreview(dt,distance>.00001);
-if(distance>.00001){const desired=Math.atan2(y-oy,x-ox);facing+=Math.atan2(Math.sin(desired-facing),Math.cos(desired-facing))*(1-Math.exp(-13*dt));playerPhase=(playerPhase+2*Math.PI*distance/(.89+.16*playerSpeed))%(2*Math.PI)}
-playerStride+=(Math.min(1,distance/Math.max(.001,dt*1.35))-playerStride)*Math.min(1,dt*15);
+if(distance>.00001){const desired=Math.atan2(y-oy,x-ox);facing+=Math.atan2(Math.sin(desired-facing),Math.cos(desired-facing))*(1-Math.exp(-13*dt))}
+playerStride=stepAmount(playerStride,distance,dt,playerWalkSpeed);
+playerPhase=walkPhase(playerPhase,distance,playerCycleLength,playerStride);
 uploadWalkers();uploadPhotos();const ratio=Math.min(devicePixelRatio,2),w=Math.round(view.clientWidth*ratio),h=Math.round(view.clientHeight*ratio);if(view.width!==w||view.height!==h){view.width=w;view.height=h}gl.viewport(0,0,w,h);const sidewalk=blocks.some(([l,s,r,n])=>x>l-1.45&&x<r+1.45&&y>s-1.45&&y<n+1.45);const look=focusPhoto();gl.uniform3fv(eye,look?.eye??cameraPosition());gl.uniform2f(angle,look?.yaw??yaw,look?.pitch??pitch);gl.uniform2f(scale,1.44*h/w,1.44);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.bindVertexArray(street);gl.bindTexture(gl.TEXTURE_2D,streetTexture);gl.uniform1i(crowdFlag,0);gl.drawArrays(gl.TRIANGLES,0,verts.length/6);gl.bindVertexArray(facadeVao);gl.drawElements(gl.TRIANGLES,facadeIndices.length,gl.UNSIGNED_INT,0);
 gl.bindVertexArray(additionsVao);gl.bindTexture(gl.TEXTURE_2D,galleryTexture);
 gl.drawElements(gl.TRIANGLES,placedFaces.length,gl.UNSIGNED_INT,0);
