@@ -238,7 +238,7 @@ let zoomReach=defaultReach,followReach=defaultReach;
 let wantedYaw=yaw,wantedPitch=pitch;
 const spots=[['林荫十字路口',0,-3,0],['咖啡馆十字路口',0,-33,-.35],['咖啡馆门前',-13.125,-30,0],['沙面餐厅门前',15.5,2.8,0],['薄荷绿双层拱廊',-20,1,0],['灰石街角洋楼',-2,1.5,-.9],['黄色洋楼',15,-.4,Math.PI],['沙面字墙与展厅',arrival.x,arrival.y,arrival.yaw],['拱廊咖啡长廊',-21.15,9.4,0],['灰石咖啡馆内',-10.57,9.4,0],['沙面餐厅内',15.5,9.2,0]];
 const people=Array.from({length:50},()=>[0,0,0,0]);
-function jump(i){endLookPreview();const [,a,b,h]=spots[i];x=a;y=b;yaw=wantedYaw=h;pitch=wantedPitch=i===7?arrival.pitch:defaultPitch;facing=Math.PI/2-yaw;playerStride=0;stopControls()}
+function jump(i){endLookPreview();const [,a,b,h]=spots[i];x=a;y=b;yaw=wantedYaw=h;pitch=wantedPitch=i===7?arrival.pitch:defaultPitch;facing=Math.PI/2-yaw;playerStride=0;resetFeet(playerWalk,x,y,facing);stopControls()}
 const spotMenu=document.querySelector('#spots');
 spots.forEach(([name],i)=>spotMenu.add(new Option(name,i)));
 spotMenu.onchange=()=>{if(spotMenu.value!=='')jump(+spotMenu.value);spotMenu.value='';view.focus()};
@@ -246,16 +246,15 @@ map.onclick=e=>{const rect=map.getBoundingClientRect(),mx=((e.clientX-rect.left)
 let closest=0;spots.forEach((p,i)=>{if(Math.hypot(mx-p[1],my-p[2])<Math.hypot(mx-spots[closest][1],my-spots[closest][2]))closest=i});jump(closest)};
 
 // A complete cycle of the supplied side-view animation spans 38 frames at 30 fps.
-const fullTurn=2*Math.PI, playerCycleLength=.96, referencePeriod=38/30,playerWalkSpeed=playerCycleLength/referencePeriod;
-function walkPhase(phase,distance,cycleLength,amount){
- return (phase+fullTurn*distance/(cycleLength*Math.max(.24,amount)))%fullTurn;
-}
+const fullTurn=2*Math.PI, playerCycleLength=.87, referencePeriod=38/30,playerWalkSpeed=playerCycleLength/referencePeriod;
+
 function stepAmount(previous,distance,dt,cruiseSpeed){
  if(!dt)return previous;
  const target=Math.min(1,distance/(dt*cruiseSpeed));
  const amount=previous+(target-previous)*(1-Math.exp(-9*dt));
  return amount<.001?0:amount;
 }
+const playerWalk=footState(0);
 let facing=Math.PI/2-yaw,playerPhase=0,playerStride=0,playerSpeed=0;
 function pavement(a,b){return (blocks.some(([l,s,r,n])=>a>l-1.45&&a<r+1.45&&b>s-1.45&&b<n+1.45)?.13:0)}
 // Coordinates are in the street model's ground plane. Third values mark optional dwell times.
@@ -309,7 +308,7 @@ function buildRoute(i){
  }).filter(seg=>seg.len>.00001);
  let dist=segments.reduce((sum,seg)=>sum+seg.len,0)*((.4103+i*.618033989)%1),k=0;
  while(k<segments.length-1&&dist>=segments[k].len)dist-=segments[k++].len;
- const cycleLength=.84+(i*17%23)*.005;
+ const cycleLength=.80+(i*17%23)*.004;
  const period=referencePeriod*(.93+(i*37%49)*.0028),speed=cycleLength/period;
  // Work backwards from turns and stops so braking starts on the approach.
  for(let j=0;j<segments.length;j++){
@@ -321,7 +320,7 @@ function buildRoute(i){
   const segment=segments[j%segments.length],next=segments[(j+1)%segments.length];
   segment.endSpeed=Math.min(segment.endSpeed,Math.sqrt(next.endSpeed**2+2*1.4*next.len));
  }
- return {segments,k,dist,wait:0,speed,cycleLength,velocity:speed,phase:(i*.81)%fullTurn,stride:1,
+ return {segments,k,dist,wait:0,speed,period,feet:footState(i),velocity:speed,phase:(i*.81)%fullTurn,stride:1,
   lateral:0,pass:0,passHold:0,pace:1,look:null};
 }
 const routes=people.map((_,i)=>buildRoute(i));
@@ -342,32 +341,26 @@ function curbHeight(px,py){
  const t=Math.max(0,Math.min(1,.5+edge/.44));
  return .13*t*t*(3-2*t)+(shopFloor(px,py)?.021:0);
 }
-const hipHeight=.52,kneeHeight=.29,ankleHeight=.08;
-const thighLength=hipHeight-kneeHeight,calfLength=kneeHeight-ankleHeight;
-const legLength=thighLength+calfLength,stanceFraction=.53;
 
-// One complete stride spans approximately 38 frames at 30 fps in the side-view reference.
-// Frame zero below is heel strike. Columns describe sole clearance, boot pitch,
-// shoulder swing on the same side, elbow flexion, and pelvis height relative to standing.
+// Shoulder and elbow angles from the hand-drawn reference; feet are placed independently in world space.
 const referencePoses=[
- // frame, clearance (m), boot (deg), shoulder (deg), elbow (deg), pelvis (m)
- [ 0,0.000, 15, -27,  5, -.062],
- [ 2,0.000, 8, -29,  6, -.072],
- [ 5,0.000, 0, -23,  7, -.047],
- [ 8,0.000, 0, -11,  9, -.014],
- [10,0.000, -4,   1, 12, -.009],
- [13,0.000, -11,  13, 15, -.018],
- [16,0.000, -20,  21, 18, -.039],
- [19,0.000, -30,  24, 19, -.062],
- [20.14,0.000, -36,  25, 18, -.070],
- [22,0.018, -48,  24, 17, -.066],
- [25,0.051, -46,  17, 16, -.034],
- [27.5,0.069, -37,   7, 12, -.012],
- [30,0.064, -25,  -6,  9, -.010],
- [32,0.046, -12, -15,  7, -.018],
- [34,0.035, 4, -22,  5, -.033],
- [36,0.018, 16, -25,  5, -.048],
- [38,0.000, 15, -27,  5, -.062]
+ [0,-27,5],
+ [2,-29,6],
+ [5,-23,7],
+ [8,-11,9],
+ [10,1,12],
+ [13,13,15],
+ [16,21,18],
+ [19,24,19],
+ [20.14,25,18],
+ [22,24,17],
+ [25,17,16],
+ [27.5,7,12],
+ [30,-6,9],
+ [32,-15,7],
+ [34,-22,5],
+ [36,-25,5],
+ [38,-27,5]
 ];
 // Periodic monotone cubic interpolation follows the drawn poses without overshooting the floor.
 function sampleDrawing(frame,column){
@@ -383,71 +376,192 @@ function sampleDrawing(frame,column){
  const m=tangent(left,slope),n=tangent(slope,right),u=1-t;
  return u*u*((1+2*t)*a[column]+t*h*m)+t*t*((3-2*t)*b[column]-u*h*n);
 }
-const poseSamples=152,poseTable=new Float32Array((poseSamples+1)*5);
-for(let i=0;i<=poseSamples;i++){
- for(let j=0;j<5;j++){
-  const value=sampleDrawing(i*38/poseSamples,j+1);
-  poseTable[i*5+j]=j>=1&&j<=3?value*rad:value;
+const poseSamples=152,poseTable=new Float32Array((poseSamples+1)*2);
+for(let i=0;i<=poseSamples;i++)for(let j=0;j<2;j++)poseTable[i*2+j]=sampleDrawing(i*38/poseSamples,j+1)*rad;
+function armSample(t,column){
+ const sample=t*poseSamples,i=Math.floor(sample),u=sample-i,a=i*2+column;
+ return poseTable[a]+u*(poseTable[a+2]-poseTable[a]);
+}
+const hipHeight=.54,kneeHeight=.30,ankleHeight=.08,footSpacing=.129;
+const unit=t=>Math.max(0,Math.min(1,t));
+function ease01(t){const x=unit(t);return x*x*(3-2*x)}
+function footState(seed=0){
+ return {feet:[],x:0,y:0,vx:0,vy:0,active:-1,next:seed&1,elapsed:0,
+  hold:0,atRest:true,phase:0,amount:0,shift:0,seed};
+}
+function groundUnderFoot(px,py){return Math.max(floorHeight(px,py),curbHeight(px,py))}
+function neutralFoot(px,py,heading,side){
+ const lateral=side?footSpacing:-footSpacing;
+ return {x:px-Math.sin(heading)*lateral,y:py+Math.cos(heading)*lateral,
+  yaw:heading,roll:0,lift:0,age:1};
+}
+function resetFeet(g,px,py,heading){
+ g.feet=[neutralFoot(px,py,heading,0),neutralFoot(px,py,heading,1)];
+ g.x=px;g.y=py;g.vx=g.vy=g.amount=g.shift=g.lower=0;g.active=-1;g.elapsed=0;
+ g.atRest=true;g.hold=0;g.next=g.seed&1;g.phase=g.next?0:.5;
+}
+// The flat reference position of a planted shoe is stored in street coordinates.
+// It changes only when that shoe takes a step, including during starts, turns, and stops.
+function advanceFeet(g,px,py,heading,dt,period,cruise){
+ const dx=px-g.x,dy=py-g.y,distance=Math.hypot(dx,dy);
+ if(!g.feet.length || distance>Math.max(.40,dt*cruise*3.2)){
+  resetFeet(g,px,py,heading);return;
  }
-}
-function motionSample(t,column){
- const index=t*poseSamples,i=Math.floor(index),fraction=index-i;
- const a=i*5+column;
- return poseTable[a]+fraction*(poseTable[a+5]-poseTable[a]);
-}
-// The lifted ankle folds back under the knee before passing the supporting calf.
-// These knots give its horizontal path, in fractions of the cycle length;
-// endpoints are corrected below to join the grounded toe and heel exactly.
-const swingKnots=[[0,0],[.155,-.095],[.34,-.075],[.49,.025],[.64,.205],[.80,.350],[.93,.393],[1,.375]];
-function swingAdvance(t){
- let i=0;
- while(i<swingKnots.length-2 && t>swingKnots[i+1][0])i++;
- const a=swingKnots[i],b=swingKnots[i+1],lo=swingKnots[Math.max(0,i-1)],hi=swingKnots[Math.min(swingKnots.length-1,i+2)];
- const h=b[0]-a[0],u=(t-a[0])/h,v=1-u;
- const m=i?(b[1]-lo[1])/(b[0]-lo[0]):-(1-stanceFraction);
- const n=i+2<swingKnots.length?(hi[1]-a[1])/(hi[0]-a[0]):-(1-stanceFraction);
- return v*v*((1+2*u)*a[1]+u*h*m)+u*u*((3-2*u)*b[1]-v*h*n);
-}
-const ankleX=[0,0],ankleZ=[0,0];
-function ankleRollOffset(roll){
- const pivot=roll>0?-.113:.233;
- return pivot*(1-Math.cos(roll))-ankleHeight*Math.sin(roll);
-}
-function writeWalkPose(data,at,cycleLength){
- const px=data[at],py=data[at+1],ground=data[at+2],heading=data[at+3];
- const phase=data[at+4]/fullTurn,amount=data[at+5],c=Math.cos(heading),s=Math.sin(heading);
- let pelvis=curbHeight(px,py)-ground+motionSample(phase%1,4)*amount;
- for(let side=0;side<2;side++){
-  const t=(phase+side*.5)%1;
-  const roll=motionSample(t,1)*amount,pivot=roll>0?-.113:.233;
-  let forward;
-  if(t<stanceFraction){
-   forward=(stanceFraction*.5-t)*cycleLength*amount+ankleRollOffset(roll);
-  }else{
-   const progress=(t-stanceFraction)/(1-stanceFraction);
-   const start=-stanceFraction*.5*cycleLength*amount+ankleRollOffset(-36*rad*amount);
-   const end=stanceFraction*.5*cycleLength*amount+ankleRollOffset(15*rad*amount);
-   const blend=progress*progress*(3-2*progress);
-   forward=start+swingAdvance(progress)*cycleLength*amount+blend*(end-start-.375*cycleLength*amount);
+ if(dt<=0)return;
+ const speed=distance/dt;
+ const gain=1-Math.exp(-11*dt),cap=Math.min(1,cruise*1.35/Math.max(.001,speed));
+ g.vx+=(dx/dt*cap-g.vx)*gain;g.vy+=(dy/dt*cap-g.vy)*gain;
+ g.amount=stepAmount(g.amount,distance,dt,cruise);
+ const walking=speed>.045 || Math.hypot(g.vx,g.vy)>.12;
+ const half=period*.5,double=half*.15;
+ const c=Math.cos(heading),s=Math.sin(heading);
+ for(let i=0;i<2;i++){
+  if(i===g.active)continue;
+  const f=g.feet[i];f.age+=dt;
+  const fore=(f.x-px)*c+(f.y-py)*s;
+  const heel=f.landingRoll||0;
+  const push=walking?ease01((-fore-.11)/.135):0;
+  const target=heel*(1-ease01(f.age/.115))-.32*push*g.amount;
+  f.roll+=(target-f.roll)*(1-Math.exp(-20*dt));f.lift=0;f.base=groundUnderFoot(f.x,f.y);
+ }
+ if(g.active<0){
+  g.hold-=dt;
+  if(!walking && g.amount<.09)g.atRest=true;
+  let i=g.next;
+  const drift=j=>{
+   const f=g.feet[j],l=j?footSpacing:-footSpacing;
+   return Math.hypot(f.x-px+s*l,f.y-py-c*l)+.10*Math.abs(angleDelta(heading,f.yaw));
+  };
+  if(!walking && drift(i)<.048)i=1-i;
+  if(g.hold<=0 && (walking || drift(i)>.051)){
+   const f=g.feet[i];
+   g.active=i;g.startX=f.x;g.startY=f.y;g.startYaw=f.yaw;
+   g.startRoll=f.roll;g.startBase=groundUnderFoot(f.x,f.y);
+   // From feet together, transfer weight with a short first step before taking a full stride.
+   g.duration=walking?(g.atRest?half*.45:half-double):.30;
+   if(walking)g.atRest=false;
+   g.elapsed=0;g.stepStrength=walking?Math.max(.32,g.amount):.21;
+   g.targetX=NaN;g.targetYaw=heading;
   }
-  const lateral=side?.135:-.135;
-  const fx=px+c*forward-s*lateral,fy=py+s*forward+c*lateral;
-  const edgeHeight=ankleHeight*(Math.cos(roll)-1)-pivot*Math.sin(roll);
-  const groundOffset=Math.max(floorHeight(fx,fy),curbHeight(fx,fy))-ground;
-  data[at+18+side]=groundOffset;
-  const height=groundOffset+motionSample(t,0)*amount+edgeHeight;
-  ankleX[side]=forward;ankleZ[side]=height;data[at+12+side]=roll;
-  data[at+14+2*side]=motionSample(t,2)*amount;
-  data[at+15+2*side]=motionSample(t,3)*amount;
-  pelvis=Math.min(pelvis,height+Math.sqrt(Math.max(.001,legLength**2-forward**2))-legLength);
  }
- data[at+11]=pelvis;
- for(let side=0;side<2;side++){
-  const forward=ankleX[side],down=legLength+pelvis-ankleZ[side];
-  const cosine=(forward*forward+down*down-thighLength**2-calfLength**2)/(2*thighLength*calfLength);
-  const bend=-Math.acos(Math.max(-1,Math.min(1,cosine)));
-  data[at+7+2*side]=Math.atan2(forward,down)-Math.atan2(calfLength*Math.sin(bend),thighLength+calfLength*Math.cos(bend));
-  data[at+8+2*side]=bend;
+ if(g.active>=0){
+  const i=g.active,f=g.feet[i],lateral=i?footSpacing:-footSpacing;
+  const planted=g.feet[1-i],otherSide=i?-footSpacing:footSpacing;
+  const trailing=Math.hypot(planted.x-px+s*otherSide,planted.y-py-c*otherSide);
+  const tempo=walking?1+1.8*ease01((trailing-.25)/.13):1;
+  g.elapsed=Math.min(g.duration,g.elapsed+dt*tempo);
+  const u=g.elapsed/g.duration,remain=g.duration-g.elapsed;
+  // Re-aim a free foot early in its arc. Hold its destination through heel contact.
+  if(u<.78 || !Number.isFinite(g.targetX)){
+   const horizon=walking?remain+half*.49:0;
+   g.targetX=px-s*lateral+g.vx*horizon;
+   g.targetY=py+c*lateral+g.vy*horizon;
+   g.targetYaw=heading;
+  }
+  const blend=ease01(u);
+  f.x=g.startX+(g.targetX-g.startX)*blend;
+  f.y=g.startY+(g.targetY-g.startY)*blend;
+  f.yaw=g.startYaw+angleDelta(g.targetYaw,g.startYaw)*ease01(u);
+  const reach=Math.hypot(g.targetX-g.startX,g.targetY-g.startY);
+  const strength=Math.min(g.stepStrength,Math.max(.17,reach/.66));
+  const trail=-.40*strength,heel=.12*strength;
+  if(u<.20)f.roll=g.startRoll+(trail-g.startRoll)*ease01(u/.20);
+  else f.roll=trail+(heel-trail)*ease01((u-.20)/.63);
+  // Clearance is measured at the bottom of the actual sole; it stays low as the leg passes the body.
+  f.lift=(.013+.024*strength)*Math.sin(Math.PI*u)**2*(1.22-.44*u);
+  const landing=groundUnderFoot(g.targetX,g.targetY);
+  const elevation=landing>g.startBase?ease01(u/.42):ease01((u-.56)/.44);
+  f.base=Math.max(groundUnderFoot(f.x,f.y),g.startBase+(landing-g.startBase)*elevation);
+  g.phase=((i===0?.5:0)+(double+u*(half-double))/period)%1;
+  if(u>=1){
+   f.age=0;f.lift=0;f.landingRoll=f.roll;g.next=1-i;g.active=-1;g.hold=double;
+  }
+ }else if(walking){
+  g.phase=((g.next===0?.5:0)+unit(1-g.hold/double)*double/period)%1;
+ }
+ // BV1454y1v7fc, contact / down / passing / up / next contact (poses 1, 4, 7, 10, 13).
+ // Side-to-side travel takes a full stride; lowering and rising repeat once per step.
+ const angle=fullTurn*g.phase;
+ const sway=-.032*Math.sin(angle)*g.amount;
+ g.shift+=(sway-g.shift)*(1-Math.exp(-32*dt));
+ // The planted sole sets the load. Let the pelvis transfer continuously through toe-off and contact.
+ let loading=0;
+ for(let i=0;i<2;i++){
+  const foot=g.feet[i],fore=(foot.x-px)*c+(foot.y-py)*s;
+  const weight=1-ease01(foot.lift/.022);
+  loading=Math.max(loading,weight*ease01((Math.abs(fore)-.135)/.155));
+ }
+ const downUp=Math.sin(2*angle+.27);
+ const drop=-(.024+.019*downUp+.004*loading)*g.amount;
+ const change=(drop-g.lower)*(1-Math.exp(-33*dt));
+ g.lower+=Math.max(-.34*dt,Math.min(.32*dt,change));
+ g.x=px;g.y=py;
+}
+// Contact profiles are generated from the soles of the two existing meshes.
+// Integrating the ankle height over roll lets a curved sole rock around its ground contact.
+const outsoleVertices=[[[[0.237,0.001],[-0.109,0.001]],[[0.237,0.001],[-0.109,0.001]]],[[[-0.072896,0.000192],[-0.076374,0.000534],[0.03816,0.00013],[0.204705,0.000235],[0.179623,0.000183]],[[-0.047562,0.000211],[-0.067601,0.00032],[-0.078501,0.001327],[0.202982,0.000144]]]];
+const rollLimit=37,rollSamples=rollLimit*2+1;
+const footwear=outsoleVertices.map(sides=>sides.map(points=>{
+ const curve=new Float32Array(rollSamples*3);
+ for(let i=0;i<rollSamples;i++){
+  const a=(i-rollLimit)*rad,c=Math.cos(a),s=Math.sin(a);
+  let low=Infinity,contact=0;
+  for(const [x,z] of points){
+   const height=x*s+(z-ankleHeight)*c;
+   if(height<low){low=height;contact=x*c-(z-ankleHeight)*s}
+  }
+  curve[3*i]=-low;curve[3*i+2]=contact;
+ }
+ for(let i=rollLimit+1;i<rollSamples;i++)curve[3*i+1]=curve[3*(i-1)+1]-.5*rad*(curve[3*i]+curve[3*(i-1)]);
+ for(let i=rollLimit-1;i>=0;i--)curve[3*i+1]=curve[3*(i+1)+1]+.5*rad*(curve[3*i]+curve[3*(i+1)]);
+ return curve;
+}));
+function writeWalkPose(data,at,g,white=false){
+ const ground=data[at+2],heading=data[at+3],c=Math.cos(heading),s=Math.sin(heading);
+ const pelvis=curbHeight(g.x,g.y)-ground+g.lower;
+ for(let i=0;i<2;i++){
+  const f=g.feet[i],o=at+7+4*i,table=footwear[white?1:0][i];
+  const t=Math.max(0,Math.min(rollSamples-1.001,f.roll/rad+rollLimit));
+  const k=Math.floor(t),u=t-k;
+  const surface=table[3*k]*(1-u)+table[3*k+3]*u;
+  const rock=table[3*k+1]*(1-u)+table[3*k+4]*u;
+  const fx=f.x+Math.cos(f.yaw)*rock,fy=f.y+Math.sin(f.yaw)*rock;
+  const dx=fx-g.x,dy=fy-g.y,fxLocal=c*dx+s*dy,fyLocal=-s*dx+c*dy;
+  const floor=groundUnderFoot(f.x,f.y)-ground;
+  const travelBase=(f.base??(floor+ground))-ground;
+  data[o]=fxLocal;data[o+1]=fyLocal;data[o+2]=travelBase+f.lift+surface;data[o+3]=f.roll;
+  data[at+17+i]=angleDelta(f.yaw,heading);
+  data[at+23+i]=floor;
+  const contact=table[3*k+2]*(1-u)+table[3*k+5]*u;
+  const pressure=ease01(Math.abs(f.roll)/.22);
+  data[at+25+i]=.055+(contact-.055)*pressure;
+  data[at+27+i]=travelBase-floor+f.lift;
+ }
+ data[at+15]=pelvis;data[at+16]=g.shift;
+ // Passive midpoint for the trouser and shin mesh. It never feeds back into the shoe or the step planner.
+ for(let i=0;i<2;i++){
+  const a=at+7+4*i,k=at+29+3*i;
+  const hipSide=i?footSpacing:-footSpacing,azimuth=.065*Math.cos(fullTurn*g.phase)*g.amount;
+  const lean=-.070*Math.sin(fullTurn*g.phase)*g.amount;
+  const hipX=-hipSide*Math.sin(azimuth),hipY=hipSide*Math.cos(azimuth)+g.shift;
+  const hipZ=hipHeight+pelvis+hipSide*Math.sin(lean);
+  const dx=data[a]-hipX,dy=data[a+1]-hipY,dz=data[a+2]-hipZ;
+  const length=Math.max(.05,Math.hypot(dx,dy,dz)),ux=dx/length,uy=dy/length,uz=dz/length;
+  const thigh=hipHeight-kneeHeight,shin=kneeHeight-ankleHeight;
+  const along=Math.min(length,(length*length+thigh*thigh-shin*shin)/(2*length));
+  const swing=ease01(g.feet[i].lift/.030);
+  const available=Math.max(0,thigh*thigh-along*along);
+  const arch=Math.min(.043+.059*swing,available/Math.sqrt(available+.00016));
+  const projection=arch/Math.max(.12,Math.sqrt(Math.max(0,1-ux*ux)));
+  data[k]=hipX+along*ux+(1-ux*ux)*projection;
+  data[k+1]=hipY+along*uy-ux*uy*projection;
+  data[k+2]=hipZ+along*uz-ux*uz*projection;
+ }
+
+ for(let i=0;i<2;i++){
+  const t=(g.phase+i*.5)%1;
+  data[at+19+2*i]=armSample(t,0)*g.amount;
+  data[at+20+2*i]=armSample(t,1)*g.amount;
  }
 }
 let trafficClock=0;
@@ -505,7 +619,6 @@ function updateWalkers(dt){
   let lateral=r.lateral+((r.wait>0||arrived?0:r.pass)-r.lateral)*(1-Math.exp(-3.8*dt));
   let px=bx+seg.dy/seg.len*lateral,py=by-seg.dx/seg.len*lateral;
   if(Math.abs(lateral)>.001&&!streetClear(px,py)){px=bx;py=by;lateral=0}
-  const startX=person[0],startY=person[1];
   const fromPlayer=(person[0]-x)**2+(person[1]-y)**2,toPlayer=(px-x)**2+(py-y)**2;
   if(dt&&toPlayer<.51**2&&toPlayer<fromPlayer){
    r.velocity=0;
@@ -520,12 +633,10 @@ function updateWalkers(dt){
   person[2]=floorHeight(person[0],person[1]);
   const target=r.wait>0?r.look:r.segments[r.k].heading;
   person[3]=dt?person[3]+angleDelta(target,person[3])*(1-Math.exp(-(r.wait>0?3.5:10)*dt)):seg.heading;
-  const distance=dt?Math.hypot(person[0]-startX,person[1]-startY):0;
-  r.stride=stepAmount(r.stride,distance,dt,r.speed);
-  r.phase=walkPhase(r.phase,distance,r.cycleLength,r.stride);
+advanceFeet(r.feet,person[0],person[1],person[3],dt,r.period,r.speed);
+  r.phase=fullTurn*r.feet.phase;r.stride=r.feet.amount;
  }
 }
-
 function cameraPosition(){
  const aimHeight=1.60;
  const ground=floorHeight(x,y),c=Math.cos(pitch),sn=Math.sin(pitch),h=Math.sin(yaw),v=Math.cos(yaw);
@@ -539,7 +650,7 @@ function cameraPosition(){
  const reach=followReach=Math.min(followReach,clear);
  return [x-reach*c*h,y-reach*c*v,ground+aimHeight-reach*sn];
 }
-const reset=()=>{endLookPreview();zoomReach=followReach=defaultReach;x=arrival.x;y=arrival.y;yaw=wantedYaw=arrival.yaw;pitch=wantedPitch=arrival.pitch;facing=Math.PI/2-yaw;playerStride=0;stopControls()};document.querySelector('#reset').onclick=reset;
+const reset=()=>{endLookPreview();zoomReach=followReach=defaultReach;x=arrival.x;y=arrival.y;yaw=wantedYaw=arrival.yaw;pitch=wantedPitch=arrival.pitch;facing=Math.PI/2-yaw;playerStride=0;resetFeet(playerWalk,x,y,facing);stopControls()};document.querySelector('#reset').onclick=reset;
 document.querySelector('#hint').textContent=matchMedia('(pointer:coarse),(max-width:720px)').matches?'推摇杆行走 · 拖动环顾 · 双指缩放':'W A S D 行走 · 拖动画面或按 ← → 转身';
 const treeBases=[[-3.3, -47], [-3.3, -22], [-3.3, -8], [-3.3, 18], [3.4, -47], [3.4, -22], [3.4, -8], [3.4, 18]];const roomFloors=[[-24.3,7.34,-15.76,20.32],[-21.85,5.12,-20.45,7.47],[-6.8,10.04,-5.5,11.33],[-14.58,7.34,-6.69,18.12],[-11.54,5.12,-9.62,7.47],[6.53,7.11,24.45,16.24],[14.48,4.89,16.52,7.24],[-24.31,-50.51,-6.55,-40.23],[-14.4,-40.36,-12.54,-38.01]], furniture=[[-23.88,7.17,-22.9,9.07],[-19.32,7.17,-18.34,9.07],[-23.88,9.97,-22.9,11.87],[-19.32,9.97,-18.34,11.87],[-23.88,12.87,-22.9,14.77],[-19.32,12.87,-18.34,14.77],[-23.88,15.77,-22.9,17.67],[-19.32,15.77,-18.34,17.67],[-23.88,18.52,-22.9,20.42],[-19.32,18.52,-18.34,20.42],[-22.33,19.86,-19.13,20.36],[-14.18,7.47,-13.14,9.37],[-14.18,10.32,-13.14,12.22],[-14.18,13.52,-13.14,15.42],[-8.47,7.47,-7.43,9.37],[-8.47,10.32,-7.43,12.22],[-8.47,13.52,-7.43,15.42],[-13.04,16.59,-7.64,17.39],[7.74,7.64,8.86,9.54],[7.74,10.64,8.86,12.54],[7.74,13.34,8.86,15.24],[11.44,7.64,12.56,9.54],[11.44,10.64,12.56,12.54],[11.44,13.34,12.56,15.24],[18.69,7.64,19.81,9.54],[18.69,10.64,19.81,12.54],[18.69,13.34,19.81,15.24],[22.14,7.64,23.26,9.54],[22.14,10.64,23.26,12.54],[22.14,13.34,23.26,15.24],[13.5,15.04,18.7,15.84],[-10.27,-42.68,-8.07,-41.84],[-10.27,-47.18,-8.07,-46.34],[-20.67,-42.68,-18.47,-41.84],[-20.67,-47.18,-18.47,-46.34],[-18.59,-37.96,-16.03,-37.41],[-21.67,-37.74,-18.33,-36.76],[-11.6,-38.57,-6.32,-38.21],[-24.72,-38.57,-22.17,-38.21]];
 const shopEntrances=[[-13.125,-27]];function containsXY(a,b,r,pad=0){return a>r[0]-pad&&a<r[2]+pad&&b>r[1]-pad&&b<r[3]+pad}
@@ -640,56 +751,71 @@ function drawMap(){ctx.clearRect(0,0,200,200);ctx.save();ctx.translate(100,64);c
 function renderer(){const gl=view.getContext('webgl2',{alpha:false});if(!gl)throw Error('需要启用 WebGL 2 才能进入街区');
 const prog=gl.createProgram();function shader(kind,source){const sh=gl.createShader(kind);gl.shaderSource(sh,source);gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));gl.attachShader(prog,sh)}
 shader(gl.VERTEX_SHADER,`#version 300 es
-layout(location=0)in vec3 pos;layout(location=1)in vec2 uv;layout(location=2)in float shade;layout(location=3)in vec4 instance;layout(location=4)in vec2 gait;uniform bool crowd,contact;uniform vec3 eye;uniform vec2 angle,scale;out vec2 tex;out float lightness;out vec2 worldXY;layout(location=5)in float faceSlot;layout(location=6)in float armWeight;layout(location=7)in vec4 legs;layout(location=8)in vec3 support;layout(location=9)in vec2 walkSkin;layout(location=10)in vec4 arms;layout(location=11)in vec2 soleGround;flat out float portraitId;out vec3 headLocal;uniform float tide;
+layout(location=0)in vec3 pos;layout(location=1)in vec2 uv;layout(location=2)in float shade;layout(location=3)in vec4 instance;layout(location=4)in vec2 gait;uniform bool crowd,contact;uniform vec3 eye;uniform vec2 angle,scale;out vec2 tex;out float lightness;out vec2 worldXY;layout(location=5)in float faceSlot;layout(location=6)in float armWeight;layout(location=7)in vec4 leftFoot;layout(location=8)in vec4 rightFoot;layout(location=12)in vec4 pelvis;layout(location=13)in vec4 contactInfo;layout(location=14)in vec3 leftGuide;layout(location=15)in vec3 rightGuide;layout(location=9)in vec2 walkSkin;layout(location=10)in vec4 arms;layout(location=11)in vec2 soleGround;flat out float portraitId;out vec3 headLocal;uniform float tide;
 vec2 rotateJoint(vec2 p,float angle){
  float c=cos(angle),s=sin(angle);
  return vec2(c*p.x-s*p.y,s*p.x+c*p.y);
+}
+vec3 fitSection(vec3 p,float side,vec3 low,vec3 high,float z0,float z1){
+ vec3 axis=normalize(high-low);
+ vec3 across=normalize(vec3(axis.z,0.,-axis.x));
+ vec3 lateral=cross(axis,across);
+ return mix(low,high,(p.z-z0)/(z1-z0))+across*p.x+lateral*(p.y-side*.129);
 }
 void main(){portraitId=crowd?faceSlot:-1.;headLocal=pos;vec3 wp=pos;float shadow=.18;if(contact){
  float h=instance.w,level=.005;
  vec2 footprint=pos.xy*vec2(.43,.31);
  if(abs(pos.z)>.5){
-  float side=sign(pos.z);
-  vec2 joint=side<0.?legs.xy:legs.zw;
-  float roll=side<0.?support.y:support.z;
-  float floorOffset=side<0.?soleGround.x:soleGround.y;
-  float ankleForward=.23*sin(joint.x)+.21*sin(joint.x+joint.y);
-  float ankleZ=.52+support.x-.23*cos(joint.x)-.21*cos(joint.x+joint.y);
-  float pivot=roll>0.?-.113:.233;
-  float height=max(0.,ankleZ-.08*cos(roll)+pivot*sin(roll)-floorOffset);
-  float pressure=1.-smoothstep(.004,.09,height);
-  float toeHeel=smoothstep(.012,.36,abs(roll));
-  float contactX=mix(.062,pivot,toeHeel);
-  float center=ankleForward+contactX*cos(roll)+.08*sin(roll);
-  footprint=vec2(center,side*.135)+pos.xy*vec2(mix(.185,.088,toeHeel),.097)*(1.+height);
-  level=floorOffset+.008;
-  shadow=mix(.045,.37,pressure);
+  bool left=pos.z<0.;
+  vec4 foot=left?leftFoot:rightFoot;
+  float twist=left?pelvis.z:pelvis.w;
+  level=(left?soleGround.x:soleGround.y)+.006;
+  float contactX=left?contactInfo.x:contactInfo.y;
+  float clearance=left?contactInfo.z:contactInfo.w;
+  float tip=smoothstep(.02,.30,abs(foot.w));
+  vec2 ellipseOffset=pos.xy*vec2(mix(.178,.074,tip),.092)*(1.+clearance);
+  footprint=foot.xy+rotateJoint(vec2(contactX,0.)+ellipseOffset,twist);
+  shadow=mix(.06,.38,1.-smoothstep(.002,.064,clearance));
  }
  wp=instance.xyz+vec3(rotateJoint(footprint,h),level);
  }else if(crowd){float c=cos(instance.w),s=sin(instance.w);
-vec3 limb=pos;
-float side=walkSkin.x,leg=walkSkin.y,arm=armWeight;
-vec2 joints=side<0.?legs.xy:legs.zw;
-vec2 upperArm=side<0.?arms.xy:arms.zw;
-float shin=leg*(1.-smoothstep(.235,.345,pos.z));
-float shoe=leg*(1.-smoothstep(.125,.19,pos.z));
-vec2 ankle=vec2(0.,.08),knee=vec2(0.,.29),hip=vec2(0.,.52);
-float roll=side<0.?support.y:support.z;
-vec2 bent=ankle+rotateJoint(pos.xz-ankle,shoe*(roll-joints.x-joints.y));
-bent=knee+rotateJoint(bent-knee,joints.y*shin);
-bent=hip+rotateJoint(bent-hip,joints.x*leg);
+float side=walkSkin.x,legWeight=walkSkin.y,arm=armWeight;
+bool left=side<0.;
+vec4 foot=left?leftFoot:rightFoot;
+float footYaw=left?pelvis.z:pelvis.w;
+// On the passing pose the weight-bearing hip rises. The shoulders tilt the opposite way.
+float swingPhase=gait.x,amount=gait.y;
+float hipYaw=.065*cos(swingPhase)*amount,hipRoll=-.070*sin(swingPhase)*amount;
+vec2 hipXY=rotateJoint(vec2(0.,side*.129),hipYaw)+vec2(0.,pelvis.y);
+vec3 ankle=foot.xyz,hip=vec3(hipXY,.54+pelvis.x+side*.129*sin(hipRoll));
+vec3 mid=left?leftGuide:rightGuide;
+vec2 shoeProfile=rotateJoint(vec2(pos.x,pos.z-.08),foot.w);
+vec3 shoe=ankle+vec3(rotateJoint(vec2(shoeProfile.x,pos.y-side*.129),footYaw),shoeProfile.y);
+vec2 upperArm=left?arms.xy:arms.zw;
 vec2 elbow=vec2(.004,.693),shoulder=vec2(-.018,.922);
-float forearm=arm*(1.-smoothstep(.64,.755,pos.z));
-bent=elbow+rotateJoint(bent-elbow,forearm*upperArm.y);
+vec2 bent=elbow+rotateJoint(pos.xz-elbow,arm*(1.-smoothstep(.64,.755,pos.z))*upperArm.y);
 bent=shoulder+rotateJoint(bent-shoulder,arm*upperArm.x);
-// The chest follows the weight transfer; the head stays balanced over the planted leg.
-float upper=smoothstep(.47,.97,pos.z)*(1.-leg);
-float passing=sin(gait.x)*gait.y;
-bent=hip+rotateJoint(bent-hip,-.027*upper*gait.y);
-limb.x=bent.x;limb.z=bent.y+support.x;
-limb.y-=.014*passing*upper;
-float twist=.052*cos(gait.x-.20)*gait.y*upper*(1.-.78*smoothstep(1.04,1.31,pos.z));
-limb.xy=rotateJoint(limb.xy,twist);
+float upper=smoothstep(.54,.96,pos.z),head=smoothstep(1.02,1.30,pos.z);
+bent=vec2(0.,.54)+rotateJoint(bent-vec2(0.,.54),-.023*upper*amount);
+vec3 torso=vec3(bent.x,pos.y,bent.y);
+float shoulderRoll=.040*sin(swingPhase-.10)*amount;
+float roll=mix(hipRoll,shoulderRoll,upper)*(1.-.84*head);
+float twist=mix(hipYaw,-.072*cos(swingPhase-.12)*amount,upper)*(1.-.78*head);
+torso.yz=vec2(0.,.82)+rotateJoint(torso.yz-vec2(0.,.82),roll);
+torso.xy=rotateJoint(torso.xy,twist);
+torso.y+=pelvis.y*(1.-.40*upper);
+torso.z+=pelvis.x;
+vec3 limb=torso;
+if(legWeight>0.){
+ vec3 leg=shoe;
+ if(pos.z>.123){
+  vec3 thigh=fitSection(pos,side,mid,hip,.30,.54);
+  vec3 lower=fitSection(pos,side,ankle,mid,.08,.30);
+  vec3 fitted=mix(lower,thigh,smoothstep(.245,.36,pos.z));
+  leg=mix(shoe,fitted,smoothstep(.123,.185,pos.z));
+ }
+ limb=mix(torso,leg,legWeight);
+}
 wp=vec3(c*limb.x-s*limb.y,s*limb.x+c*limb.y,limb.z)+instance.xyz;}worldXY=wp.xy;if(shade<0.)wp.z+=.042*sin(.35*wp.x+.74*wp.y+tide)+.024*sin(.66*wp.x-.80*wp.y-.78*tide);vec3 d=wp-eye;float h=angle.x,p=angle.y,f=dot(d.xy,vec2(sin(h),cos(h))),z=f*cos(p)+d.z*sin(p);gl_Position=vec4(dot(d.xy,vec2(cos(h),-sin(h)))*scale.x,(d.z*cos(p)-f*sin(p))*scale.y,z*1.00035-.08001,z);tex=contact?pos.xy:uv;lightness=contact?shadow:shade;}`);
 shader(gl.FRAGMENT_SHADER,`#version 300 es
 precision highp float;in vec2 tex;in float lightness;in vec2 worldXY;flat in float portraitId;in vec3 headLocal;uniform sampler2D portraits;uniform float tide;uniform sampler2D atlas;uniform vec3 eye;uniform bool contact;uniform sampler2D gallery;uniform bool galleryReady;uniform float displayPhase;out vec4 color;
@@ -787,10 +913,11 @@ gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,nearIndexBuffer);gl.bufferData(gl.ELEMENT_
 const distantIndices=new Uint16Array(decode('BQQvAhQFBgQUBTIAEAAUBTACLwIFBDABFQUQAIUDBgQyAAUDMAG0AS8CDAUGBAUDFQWFAzEAMAEFBD8FoQEQADACtQFrATACawGhATACBQQNBT8FoAHUABAAMAE/BbQBMgCFA44DEADUAIUDBQMyANIBoAEABdQAOQByALQBjAQ1AOwAuAOMBOwAPwU5ALQBBQOdAwwFtAFyAGsBhQPUADMEDAWdA7YDuAPsAHoCFAKhAWsBBQPSAZ0D7ACfBPEBjgPMAjIAPwUNBbcDegLsAPEBFAI2BKEB0gEyAMwC8QGfBHICOQA/BbcDjgOFAzMEhAKXAOwA7ACXAJ8EIQH+AnIAoQFoAv8EawAgAXIAnwSXAHICcgD+AnwEegLxAVMBcgB8BGoBNgRoAqEBFAJrATsC0gFrAJ0DIAFrAJoBfQQ7AmsBtwPJAjkA/wIgAZoB9AC5A3kCyQJyADkAtgOdA8oCygJrAHIAMwRFAo4DawDKAp0DjgMLA8wCawDSAZoB0gHMApoBCgOOA0UC1AJ6AlMBUwHxAXICNQOXAIQCzAILA4MBqQIVAjsC9wHUAlMBmAN8BP4CzALXAZoBNgSQAWgC9AB5At0CNQPlApcA/wKaAdcB1wHMAl4BzAKDAV4BqgI1BBQCXgE1BKoCXgFoBDYEmAP+AtcBgwFoBF4BfQSXA34COwJ9BH4CeQLUAt0CaARTAjYENgRTApAB3QKZAPQAlwDgA3IC1wFeAaoC1AIgBd0CCgO/AYMBCgNFAr8BIAXUAvcBgwG/AREEOwIQAakCfgIQATsClwPWAX4CgwERBGgE1wGpAhABaATPA1MCcgKqBFMBaAQRBM8DfgDgA5cANQM9A+UCqACFASUDMgGTAR0FyQRgAgIAHQVCBTIBMgFCBUQE6AQyAUQEvwFjBBEEYALJBIUBhwH3AVMBUwGqBIcBlwDlAn4AcgLgA6oEqABgAoUBSQFgAqgAAgBgAkMB4wDgA34AYAKlAEMBQwGlAIEBpQBdBOID8wKBAaUAqgTgA+MAYAJdBKUARQNJAacAQwGBAXEDPQMRBeUCAALLA14EzgTlAhEFYAJKAV0ESgEAAl4EmQDdAiAFRQPCAEkBfgDlAs4ExQFxAzwARQO/AMIAcQOBATwA7gAAAkoBgQFXAWQBPACBAWQBEQU9A7IBmwCZACAFwgDuAEoBzgQRBVwExgHLBDwDIAVAA5sAmQCbAD8ChgGqBBwAPABkAaYDfgAHBOMAqgTjALMDsgFcBBEFIAX3AWEEwgAmA+4AHACqBLMDywSyAT0DiwE8AKYDwgAsASYD9wGHAWEEIAVhBEADFwHXBCYDBwR+AM4ESQXCAL8ApgNkAa0AYQSHAaMBtwQsAcEAZAH4A60ArQBhAqYDigGlA1EArQD4A8sABAQ/ApsAsgHLBAgE4wAHBLMDhgEcAKIBSQXIAMIAUQCmA2ICCgI/Au8AYQSjAa4DJgPDARcBwwEmAywByAC3BMIALQG3BMIBrQBLAToAyADvA7cEYQKtADoAvwJRAGICtgFRADcEGQRtBAoCYQI6AL8CUQC/AjcESQTuA8kANwS/Au8DwgG3BDkBxQCaAD8D7wPAArYENwTvAwYFtwTAAjkBwAI6AAsAmgJcBLIBOQHAAgsAmgKyAQgEYASuA+QEYwDOBFwEywQABggEHAAUA6IBBwTOBGMAYATkBEADowEUA64DHACzAxEBBwQrArMDhwQ/A4QBHAARARQDswO5AhEBuQKzAysCmgJjAFwEBwRjACsC5ASvAxsAhAFAA4oCrwMUAxsAXwN0AOcCYwL9AYIEdAD8AecC5wL8Ac4DAQT8AWMCzgP8AQEEYQDnAs4D7AGVAPwBQAPkBIoCHgOzBJUA+gH8AXQA5AQ8BIoCTAX6AXQAUgDOA3UESwUFBfkBzgMBBAICmgJ7BGMA7AEeA5UAgwIIBAAGAQRjAgMCmgIIBCkFKQV7BJoCdQTOAwICGwAUA5kD+QHsAfwBPQQFBU4AYwB7BCsCKwIjALkC3gAeA+wBPgT5AQQFKwJ7BCMAdQQCAlkCiQLuAqQDAgJjAt8CXQCSBD0EAgLfAkMD5AQbADwE0gB7BCkFFAMRAU8FigI8BO4CEQG5AqIAjQLsAfkB7AGsAt4AAgF1BFkCgwIpBQgEPgSNAvkBkgSdAj0EPAQbAD8AWQICAkMDmQMUA08FEQGiAE8FAgFZAmcAnQKNAj4EogC5AiMA0gAjAHsEGwCZAz8ArALsAY0CNwFnAFkCngDZAawC7QI8BD8ARAMvA1kCnQKsAo0CWQIvAzYCVwCdApIErAKdAp4AogAjAEwCnQLkAJ4AFgRZAjYCnQLPAOUAWQIWBDcBmQNPBToE6gQ4AckD5ADrAJ4AygM3ARYExgAjANIAugPPAJwCSwIpBYMCTwWiADoEygMWBM8AogBMAgUBOgSiAAUBmQM6BD8AzwAWBOUAGwXJA88AKQXGANIAIwDGAN8BfQPPALoDzwB9AxACSwKDAiQAWABWAJ0CVgC6A5wCTAIjAN8BPAEnA0EElAIkBPwECQAtA5gELQP8BFMAXwGUAvwECQBfAS0DXwH8BC0DfQO6AwQAOQW6A1YA7QI/AO0DOgQ7AT8ApAFWAFgAxgApBUsCPQHeA4IACAIgA10BSAIIAl0BXQFaAUgCTALfAQUBIANjA1oBOgQFAeACqAQnAzwBKwE9AYIA6ABIAloBYwMgAy0AQAA/ADsBqAQwACcDIQO+AS0APwBAAO0DKwGCAKsBCQJgAyEDLQC+AT0B3wHGACQBWgFjA+gALgA9ASsBvgGpBD0BYAO+ASEDqASXAjAASwIkAcYAKQRjAy0A6QBpAEkCagDoAGMDKwGrAQwC+wBLAiQAOgE6BOACLgArASAEJAFLAvsAagBjAykESAJNAwkCLgAgBOYEGAMpBC0A4QTfASQB4QQFAd8BYAOpBL4BlwKoBAkBbAAZA1oDGAMtAOYEOgHgAkAATQNIAk4BbABaA+QDWgMZAyEFaQBOAUkCMQTqAgwCTQNgAwkCBQHhBOAC5ANaAyEF7QNAAMwECQGpBGADGQPmBCEFbAD2AhkDmgMkAfsAKwEMAvUEJQRsAOQDKQQYA5QD9QQMAuoC5AMhBVUD9gKVAxkD4QQkAZoDagApBJQDYANNAwkBQQDYA8wE9AQgBCsBQQDgAtgD9gJqAJQD9QJOAWkAZwRzAZYC9QJNA04BJQTkA1UD4ALhBNgDCQFNA5YC2AM2AcwE6gLfBPUE4QSaA9gDngIgBEMFQwUgBPQEJgTMAG0AbQDMAPUC2AOaAzYBIQXmBNoDzABNA/UCZwSWAhwEHATfBGcE5wQgBJ4CJgRUA1cEHASWAk0D2gPmBJ4CzADdAU0DVQMhBdoD9QTfBBwEVAPbA38AQwX0BBcFVAN/AFcE7wRNA90B3QHMACYE7wQcBE0DJgRXBN0B9AQbBBcFngJDBRcF2wOfAn8AFwUbBPAEfwCfAhgFVwR/AN0BfwDvBN0BfwAYBe8EEQfsAF4F7AARB4UCagVeBdUGJwbVBrgDXgUABxEHagUAB14FagXVBloGWgbVBicGjwUnBrgDEwcRBwAHEQcTB4UCEweyBYUC0gVqBVoG0gUAB2oFhQKyBVQG0gW8BQAHJwaPBVoGjwWCBVoG0gVaBugFoQWyBRMHggWPBXkFvAUTBwAHmQa8BdIFKwYTB7wFggXoBVoGsgXiBVQGmQZABrwFQAYrBrwFkAXSBegFmQbSBZAFoQXiBbIFfwXoBYIFVAbiBVUGKwahBRMHggV5BcgGiwWZBpAF6AV/BZAFiwVABpkGfwWCBcgGQAY3BisGKwbyBqEFfwUJB5AFyAZ5BQoGZwXiBaEF6waLBZAFfwXIBgIG8gZnBaEFKwY3BvIGiQY3BkAGCQfrBpAF8wXIBgoGCQd/BQIGiQZABosF6wZzBYsF4gUABsoEuwbyBjcGlAUABuIF8wUCBsgGZwWUBeIF8gaUBWcFcwWJBosFUQY3BokGcwVRBokGCQcNB+sGUQa7BjcGAgbzBW0ECQcCBg0HDQdzBesGuwaUBfIGcwUNB1AFUQb/BbsGbQRXBQIGcwUJBlEGDQcCBjoG/wUIB7sGAgZXBToG7AYABpQF6QWUBbsG7AYkBgAGCQb/BVEGuwYIB+kFegXsBpQFCQZzBVAFlAXpBXoFVgUIB/8FigZVBVcFUAUNB2MGVgX/BQkGDQc6BkUGVQU6BlcFDQdFBmMGVQWKBu4COgZVBUUGUAWVBgkGCAerBekFqwUIB1YF6QXsBnoFUAVjBpUG7AZZBSQGqwUcBukFlQZWBQkGRQaGBmMGqwVWBaMG6QXmBuwGlQajBlYF7QNVBe4CWQXsBuYGowYcBqsFHAbmBukFRQZVBe0DhgaVBmMGlQbHBaMGlQaGBqkFlwVZBeYGrwbmBhwGlQapBccFowavBhwGhwZFBqkFrwaXBeYGRQbtA9EF0QWpBUUG7QPMBNEFxwWvBqMGqQW4BscFxwW4Bq8GlwWvBrgG0QW4BqkFzASsBdEFfwaXBbgG0QWsBbgGrAV/BrgGFwdKB0YHFwcbB0oHGwdNB0oHGwcfB00HHwdRB00HHwcjB1EHIwcoB1EHKAdXB1EHNQc5B1gHOQdeB1gHOQc8B14HPAdiB14HPAdBB2IHQQdGB2IHQQcXB0YHRgdKB2kHSgduB2kHSgdNB24HTQdzB24HTQdRB3MHUQd3B3MHUQdXB3cHVwd6B3cHWAd9B3sHWAdeB4AHWAeAB30HXgdiB4gHXgeIB4AHYgdGB4gHRgdpB4gHgAfIB30HgAeIB8gHiAfLB8gHiAesB8sHiAdpB6wHrAdpB9AHaQezB9AHaQduB7MHbge2B7MHbgdzB7YHcwe6B7YHcwd3B7oHdwe/B7oHdwd6B78Hewd9B8QHfQfIB8QHywesB9AHewfEBwYI0AezB/UHswf8B/UHswe2B/wHtge6B/8Htgf/B/wHugcDCP8Huge/BwMIxAcKCAYIxAfIBwoIyAfLBwoIywcSCAoIywfQBxII0Af1BxII9Qf8BxcI/AcbCBcI/Af/ByEI/AchCBsI/wcDCCEIAwgkCCEIBggKCCYICggsCCYICggSCCwIEggxCCwIEgj1BxcIEggXCDEIFwgbCDQIGwg8CDQIGwghCDwIIQgkCEMIIQhDCDwIJggsCEoILAg0CEoILAgxCDQIMQgXCDQIFwcfBxsHFwcjBx8HFwcoByMHNAg8CEMIFwcsBygHFwc1BzEHFwc5BzUHFwc8BzkHFwdBBzwHWAhcCHsIWAh7CHcIXAhgCHsIZAhtCIcIbQiLCIcIbQhyCIsIcgh2CJUIdwh7CJoIdwiaCJYIewhgCJ4IewieCJoIYAhkCJ4IZAilCJ4IZAiHCKUIhwiqCKUIhwiLCKoIiwhyCLAIiwiwCKoIcgiVCLAIlQi0CLAImgieCL0IngjBCL0IngilCMEIpQjECMEIpQiqCMoIpQjKCMQIqgjOCMoIqgiwCM4IsAi0CM4IlgiaCNQIvQjBCAEJwQjECAEJxAjKCAoJmgj5CNQImgi9CPkIvQgeCfkIvQgBCR4JAQnECAQJxAgKCQQJygjOCDEJyggxCQoJzgi0CDcJzgg3CTEJ1AgYCRUJ1Aj5CBgJ+QgeCRgJAQkECUoJBAkqCUoJBAkKCSoJMQk3CTUJFQkYCTkJGAkeCUEJGAlBCTkJHgkBCUEJAQlKCUEJKglPCUoJKgkKCU8JCgkxCU8JMQlZCU8JMQk1CVkJNQk3CVkJNwlcCVkJOQlBCV8JQQltCV8JQQlKCW0JSglyCW0JSglPCXIJTwl6CXIJTwlZCXoJWQmDCXoJWQlcCYMJXQlfCW0JVwhgCFwIVwhkCGAIXQltCXIJVwhtCGQIVwhyCG0IXQlyCXoJXQl6CYMJmwmHCZ0JhwmiCZ0JhwmLCaIJiwmmCaIJiwmPCaYJjwmTCasJjwmrCaYJkwmvCasJkwmXCa8JlwmxCa8JlwmbCbEJmwmdCbEJmwmLCYcJnQmiCaYJmwmPCYsJmwmTCY8JnQmmCasJnQmrCa8JmwmXCZMJnQmvCbEJwgnGCdwJywm1CeQJtQm4CecJtQnnCeQJuAnrCecJuAm8CesJvAkFCusJvAnvCQUKvAnACe8JwAnxCe8JwAnCCfEJwgncCfUJwgn1CfEJ3AnGCfUJxgnICfgJxgn4CfUJyAnLCfgJywnkCfgJ5AkVChMK5AnnCRgK5AkYChUK5wnrCRgK6wkcChgK6wkFChwK7wkHCgUK7wnxCQcK8QkLCgcK8Qn1CQsK9QkPCgsK9Qn4CQ8K+AkTCg8K+AnkCRMKBQoeChwKBQoHCh4KBwoiCh4KBwoLCiIKCwomCiIKCwoPCiYKDwopCiYKDwoTCikKEwoVCikKtQm8CbgJFQoYChwKFQocCh4KtQnACbwJFQoeCiIKtQnCCcAJFQoiCiYKtQnGCcIJtQnICcYJFQomCikKtQnLCcgJQwovCkUKLwoxCkoKLwpKCkUKMQo0CkoKNApNCkoKNAo2Ck0KNgpRCk0KNgo6ClEKOgpVClEKOgo+ClUKPgpZClUKPgpDClkKQwpFClkKQwoxCi8KQwo0CjEKRQpKCk0KQwo2CjQKRQpNClEKQwo6CjYKRQpRClUKQwo+CjoKRQpVClkKdQpeCpEKXgqUCpEKXgphCpQKYQpjCpYKYQqWCpQKYwqZCpYKYwpmCpkKZgqbCpkKZgpqCp4KZgqeCpsKagpsCp8KagqfCp4KbAq7Cp8KbApwCqQKbAqkCrsKcApyCqQKcgrACqQKcgp1CqkKcgqpCsAKdQqRCqkKkQqUCsgKkQrICsUKlAqWCsoKlArKCsgKlgqZCs0KlgrNCsoKmQqbCs8KmQrPCs0KmwqeCtIKmwrSCs8KngqfCtIKnwq7CtQKuwqkCtcKpArZCtcKpArACtkKwAqpCtwKqQqRCsUKqQrFCtwKnwrUCtIKuwrXCtQKwArcCtkK3ArFCsgKXgpjCmEK3ArICsoK3ArKCs0KXgpmCmMK3ArNCs8KXgpqCmYK3ArPCtIKXgpsCmoK3ArSCtQK3ArUCtcKXgpwCmwKXgpyCnAK3ArXCtkKXgp1CnIK3woFCwEL3wrjCgUL4woBCwUL4wrfCgELCQsvCysLCQsNCy8LDQsrCy8LDQsJCysLNAs3C1ILNwtOC1ILNws0C04LTgs0C1ILVwtaC3ULWgtxC3ULWgtXC3ELcQtXC3ULjwt7C6kLfwuwC30LfwuyC7ALfwuDC7ILgwu0C7ILgwuFC7QLqQt7C6sLewt9C64LewuuC6sLfQuwC64LhQu2C7QLhQuHC7YLhwu6C7YLhwuJC7oLiQuLC7oLiwu8C7oLiwuNC7wLjQupC7wLjQuPC6kLjwt9C3sLqQurC64Ljwt/C30LqQuuC7ALjwuDC38LqQuwC7ILjwuFC4MLqQuyC7QLjwuHC4ULqQu0C7YLjwuJC4cLqQu2C7oLjwuLC4kLjwuNC4sLqQu6C7wL1wvDC9kLwwvdC9kLwwvHC90LxwvgC90LxwvLC+MLxwvjC+ALywvNC+MLzQvnC+MLzQvRC+cL0QvrC+cL0QvVC+sL1QvtC+sL1QvXC+0L1wvZC+0L1wvHC8ML2QvdC+AL1wvLC8cL2QvgC+ML1wvNC8sL2QvjC+cL1wvRC80L2QvnC+sL1wvVC9EL2QvrC+0LCAzyCyEM8gvzCyEM8wskDCEM8wv2CyQM9gsmDCQM9gv4CyYM+AsqDCYM+Av6CyoM+gv8CyoM/AsuDCoM/Av9Cy4M/Qv/Cy4M/wsBDDIM/wsyDC4MAQwEDDIMBAw2DDIMBAwGDDYMBgwIDCEMBgwhDDYM8gv2C/MLIQwkDCYM8gv4C/YLIQwmDCoM8gv6C/gL8gv8C/oLIQwqDC4M8gv9C/wL8gv/C/0L8gsBDP8LIQwuDDIM8gsEDAEMIQwyDDYM8gsGDAQM8gsIDAYMTww6DFIMTwxSDFAMOgw8DFIMPAw/DIUMQwyLDEEMQwxGDI0MQwyNDIsMSAxLDHsMSwxNDGYMTQxPDGYMTwxQDGYMUgw8DIUMSAx7DJEMSwxmDHsMUAxSDIEMUgyFDIEMhQw/DIkMPwxBDIkMQQyLDIkMRgyRDI0MRgxIDJEMewyVDJEMewxmDJUMZgxQDIEMZgyBDJUMTww8DDoMTww/DDwMgQyFDIkMTwxBDD8MTwxDDEEMgQyJDIsMTwxGDEMMgQyLDI0MgQyNDJEMTwxIDEYMTwxLDEgMgQyRDJUMTwxNDEsMmQybDKYMnQymDJsMnQyZDKYMpgybDKkMmwymDKkMrQywDLUMsAzADLUMsAytDMAMrQy1DMAMtQy+DMAMtQzADL4MwwzHDNQMxwzDDNQMwwzUDNEM1AzDDNEM5gz2DPMM5gzqDPYM6gzzDPYM6gzmDPMMDg0LDRkNCw0ODRYNCw0WDRkNDg0ZDRYNMA0zDUoNMw1MDUoNMw03DUwNLQ0wDWANLQ1gDVsNMA1KDWANSg1jDWANSg1MDWMNTA03DWcNTA1nDWMNNw07DWcNOw1sDWcNOw09DWwNPQ1vDWwNPQ1BDW8NQQ1bDW8NQQ0tDVsNWw11DYwNWw1gDXUNYA13DXUNYA17DXcNYA1jDXsNYw19DXsNYw1nDX0NZw2ADX0NZw1sDZkNZw2ZDYANbA2dDZkNbA1vDZ0Nbw2fDZ0Nbw2MDZ8Nbw1bDYwNdQ2QDYwNdQ13DZANdw17DZANew2TDZANew19DZcNew2XDZMNfQ2ADZcNgA2ZDZcNLQ0zDTANjA2QDZMNLQ03DTMNjA2TDZcNLQ07DTcNjA2XDZkNjA2ZDZ0NLQ09DTsNLQ1BDT0NjA2dDZ8Nug2nDbwNpw3BDbwNpw2rDcENqw3EDcENqw2uDcQNrg3IDcQNrg2yDcgNsg3MDcgNsg22DcwNtg3QDcwNtg26DdANug28DdANug2rDacNvA3BDcQNug2uDasNvA3EDcgNug2yDa4NvA3IDcwNug22DbINvA3MDdAN1A0IDgcO1A0LDggO1A3YDQsO2A3aDQ0O2A0NDgsO2g0QDg0O2g3dDRAO3Q0SDhAO3Q3hDRUO3Q0VDhIO4Q0WDhUO4Q3kDRYO5A0YDhYO5A3nDRsO5A0bDhgO5w3pDRwO5w0cDhsO6Q0fDhwO6Q3sDR8O7A0HDh8O7A3UDQcOBw4IDjwOCA4LDj8OCA4/DjwOCw4NDkEOCw5BDj8ODQ4QDkQODQ5EDkEOEg5GDhAOEg4VDkkOEg5JDkYOFQ4WDkkOFg4YDksOGA4bDk4OGw4cDlAOGw5QDk4OHw5TDhwOHw4HDlMOBw48DlMOEA5GDkQOFg5LDkkOGA5ODksOHA5TDlAOUw48Dj8O1A3aDdgNUw4/DkEOUw5BDkQO1A3dDdoNUw5EDkYO1A3hDd0NUw5GDkkO1A3kDeENUw5JDksOUw5LDk4O1A3nDeQN1A3pDecNUw5ODlAO1A3sDekNWw5XDnoOWw56Dn4OVw5bDnoOWw5+DnoOfw6DDqUOfw6lDqIOgw5/DqUOfw6iDqUOrw6rDscOqw6vDsoOyg6vDscOqw7KDscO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QBVBFXEVQxVEFXQVRBVFFXUVRRVGFXYVRhVHFXcVRxVIFXgVSBVJFXkVSRVKFXoVShVLFXsVSxVMFXwVTBVNFX0VghWVFZQVgxWWFZUVhBWXFZYVhRWYFZcVhhWZFZgVhxWaFZkViBWbFZoViRWcFZsVihWdFZwVixWeFZ0VjBWfFZ4VjRWgFZ8VjhWhFaAVkRWkFaMVkhWlFaQVkxWUFaUVlBWVFbkVlBW5FaUVlRWWFbkVlhWXFaoVlhWqFbkVlxWYFaoVmBWZFaoVmRWaFaoVmhWbFaoVnBWdFcMVnBXDFZsVnRWeFcMVnhWfFcMVnxWgFcMVoBWhFccVoBXHFcMVoRWPFccVjxWjFccVoxWkFccVpBWlFccVqhWbFb4VmxXRFb4VmxXDFdEVwxXHFcUVxxWlFdoVpRW5FdoVuRWqFd4VqhXgFd4VqhW+FeEVqhXhFeAVvhXRFeEVwxXFFecVxRXpFecVxRXHFeoVxRXqFekVxxXaFeoVuRXeFe4V0RXDFfcVwxXnFfcV2hW5Fe4V4RXRFfUV0RX3FfUV6hXaFf4V2hXuFf4V3hUDFu4V3hXgFQMW4BXhFQUW4BUFFgMW4RX1FQUW9xXnFS4W5xUeFi4W5xXpFR4W6RXqFSEW6RUhFh4W6hX+FSEW7hUDFiQW9RUtFgUW9RX3FS0W9xUuFi0W/hUkFiEW/hXuFSQWJBYDFiUWAxYmFiUWAxYnFiYWAxYFFigWAxYoFicWBRYpFigWBRYqFikWBRYrFioWBRYtFiwWBRYsFisWLhYeFi8WHhYwFi8WHhYxFjAWHhYyFjEWHhYhFjMWHhYzFjIWIRY0FjMWIRYkFjUWIRY1FjQWJBYlFjcWJRYmFjgWJhYnFjkWJxYoFjoWKBYpFjsWKRYqFjwWKhYrFj0WKxYsFj4WLBYtFj8WLRYuFkAWLhYvFkEWLxYwFkIWMBYxFkMWMRYyFkQWMhYzFkUWMxY0FkYWNBY1FkcWNRYkFjYWSBZpFmgWSRZqFmkWShZrFmoWSxZsFmsWTBZtFmwWTRZuFm0WThZvFm4WTxZwFm8WUBZxFnAWURZyFnEWUhZzFnIWUxZ0FnMWVBZ1FnQWVRZ2FnUWVhZ3FnYWVxZ4FncWWBZ5FngWWRZ6FnkWWhZ7FnoWWxZ8FnsWXBZ9FnwWXRZ+Fn0WXhZ/Fn4WXxaAFn8WYBaBFoAWYRaCFoEWYhaDFoIWYxaEFoMWZBaFFoQWZRaGFoUWZhaHFoYWZxZoFocWaBZpFokWaRZqFokWahZrFqwWahasFokWaxZsFqwWbBZtFrAWbBawFqwWbRZuFrAWbhZvFrAWbxZwFrAWcBZxFrQWcBa0FrAWcRZyFrQWchZzFrQWcxZ0FrQWdBZ1FrcWdBa3FrQWdRZ2FrcWdhZ3FrcWdxZ4FrcWeBZ5FroWeBa6FrcWeRZ6FroWehZ7FroWexZ8FroWfBZ9FroWfRZ+FqEWfRahFroWfhZ/FqEWfxaAFqEWgBaBFqEWgRaCFqEWghaDFsYWghbGFqEWgxaEFsYWhBaFFsYWhRaGFsYWhhaHFsYWhxZoFokWhxaJFsYWtBbyFrAWuhahFvwWoRb/FvwWoRYCF/8WoRbGFgIXxhaJFukWiRbqFukWiRasFuoWrBawFu8WsBbwFu8WsBbyFvAW8ha0FvUWtBa3FvUWtxb4FvUWtxa6FvkWuhb8FvkW/xYCFwAXAhfGFgUXxhYHFwUXxhbpFgcX6hasFg0XrBbvFg0Xtxb5FvgW8BbyFhIX8hb1FhIX9Rb4FhYX/Bb/Fh0X/xYhFx0X/xYAFyEXABcCFyEXAhcFFyEX6RbqFmYXDRfvFi8X7xbwFi8X8BYSFy8XFhf4FlcX+Bb5FlcX+Rb8Fh0XBxfpFmYXZhfqFksX6hYNF0sXDRcvF0sXEhdXFy8XEhf1FlcX9RYWF1cX+RZcF1cX+RYdF1wXHRchF2IXHRdiF1wXIRcFF2IXBRdmF2IXBRcHF2YXZhdpF2gXZhdLF2oXZhdqF2kXSxdrF2oXSxdsF2sXSxdtF2wXSxcvF24XSxduF20XLxdvF24XLxdwF28XLxdxF3AXLxdXF3IXLxdyF3EXVxdzF3IXVxd0F3MXVxd1F3QXVxd2F3UXVxd3F3YXVxd4F3cXVxd5F3gXVxdcF3oXVxd6F3kXXBd7F3oXXBd8F3sXXBd9F3wXXBdiF34XXBd+F30XYhd/F34XYheAF38XYheBF4AXYheCF4EXYheDF4IXYhdmF4QXYheEF4MXZheFF4QXZheGF4UXZheHF4YXZhdoF4cXaBdpF4kXaRdqF4oXahdrF4sXaxdsF4wXbBdtF40XbRduF44XbhdvF48XbxdwF5AXcBdxF5EXcRdyF5IXchdzF5MXcxd0F5QXdBd1F5UXdRd2F5YXdhd3F5cXdxd4F5gXeBd5F5kXeRd6F5oXehd7F5sXexd8F5wXfBd9F50XfRd+F54Xfhd/F58XfxeAF6AXgBeBF6EXgReCF6IXgheDF6MXgxeEF6QXhBeFF6UXhReGF6YXhheHF6cXhxdoF4gXqhe9F7sXqxe+F70XrBe/F74XrRfAF78XrhfCF8AXsRfEF8MXshfFF8QXsxfHF8UXthfJF8gXtxfKF8kXuBfLF8oXuRe7F8sXuxe9FwUYvRe+FwUYvhe/FwUYvxfAFwUYwBfCFwUYwxfEF/sXwxf7F8IXxBfFF/sXxRfHF/sXyBfJFxIYyBcSGMcXyRfKFxIYyhfLFxIYyxe7FxIYBRjCF/gXEhi7FxQYuxcFGBQYBRj4FxkY+xfHFw8YxxcSGA8Y+BfCF/sXDxgSGFoYBRgZGBQY+xcPGPgXEhhbGFoYEhgUGFsYFBhLGFsYFBhMGEsYFBhNGEwYFBgZGE4YFBhOGE0YGRhPGE4YGRhQGE8YGRhRGFAYGRj4F1IYGRhSGFEY+BdTGFIY+BdUGFMY+BcPGFUY+BdVGFQYDxhWGFUYDxhXGFYYDxhYGFcYDxhaGFgYWxhLGF0YSxhMGF4YTBhNGF8YTRhOGGAYThhPGGEYTxhQGGIYUBhRGGMYURhSGGQYUhhTGGUYUxhUGGYYVBhVGGcYVRhWGGgYVhhXGGkYVxhYGGoYWBhaGGsYABoCGisa/hkAGi8aABorGi8aAxr+GSYaKxoCGiYaAhoDGiYaJhr+GS8aKxomGkkaLxorGlsaJhovGkkaLxpbGoMaKxpJGlsaSRovGoMaWxpJGoYaSRqIGoYaSRqDGogagxpbGoYarBuwG7IbsBusG7IbvBvDG78bvBu/G8Mb2hvmG+8b5hv1G+8b5hvaG/ob+hvaGw4c2hvvGxMc7xv1GxUc9RvmGxwc5hv6GxwcDhzaGxAc2hsTHBAc7xsVHBMcFRz1Gxcc9RsZHBcc9RscHBkcHBz6Gx4c+hsOHB4cFRwXHDscGRwcHD8cHhwOHDIcDhwQHDIcEBwTHEgcExxLHEgcExwVHEscFRw7HEscFxwZHDscHBweHD8cHhwyHD8cMhwQHEgcMhxIHGgcOxxhHEscOxwZHGEcGRw/HGEcPxwyHGUcMhxoHGUcSBxLHG8cSxxhHG8cYRw/HGUcSBxvHGgcYRxlHG8cZRxoHG8cjByRHKYckRyMHKYc2xzhHPIc2xzyHOEcAh3yHAod8hwPHQod8hwCHQ8dAh0KHQ8dIB0dHSQdHR03HUAdHR0gHTcdIB0tHTcdIB06HS0dIB0kHTodJB09HTodJB0dHTMdJB0zHT0dHR1AHTMdQB03HU4dQB1OHUEdNx0tHUUdLR06HUcdLR1HHUUdOh09HVQdOh1UHUcdPR0zHUsdMx1AHUEdMx1BHUsdNx1FHU4dPR1LHVQdQR1OHVkdTh1FHVkdRR1fHVkdRR1HHV8dRx1UHV8dVB1LHV8dSx1ZHV8dSx1BHVkdgB19HYQdfR2XHaAdfR2AHZcdgB2NHZcdgB2aHY0dgB2EHZodhB2dHZodhB19HZMdhB2THZ0dfR2gHZMdoB2XHa4doB2uHaEdlx2NHaUdjR2aHacdjR2nHaUdmh2dHbQdmh20HacdnR2THasdkx2gHaEdkx2hHasdlx2lHa4dnR2rHbQdoR2uHcQdrh2lHb4drh2+HcQdpR2nHb4dpx20Hb4dtB2rHcQdtB3EHb4dqx2hHcQd3h33HQAe3h3tHfcd3h3kHe0d5B36He0d5B39Hfod5B3zHf0d5B3eHfMd3h0AHvMdAB73HQ4eAB4OHgEe9x3tHQUe7R36HQce7R0HHgUe+h39HRQe+h0UHgce/R3zHQse8x0AHgEe8x0BHgse9x0FHg4e/R0LHhQeAR4OHhoeDh4FHhoeBR4HHh8eBR4fHhoeBx4UHh8eFB4jHh8eFB4LHiMeCx4BHiMeAR4aHiMeHx4jHhoePh5XHmAePh5NHlcePh5EHk0eRB5aHk0eRB5dHloeRB5THl0eRB4+HlMePh5gHlMeYB5XHm4eYB5uHmEeVx5NHmUeTR5aHmceTR5nHmUeWh5dHnQeWh50HmceXR5THmseUx5gHmEeUx5hHmseVx5lHm4eXR5rHnQeYR5uHnkebh59Hnkebh5lHn0eZR5nHn0eZx50Hn0edB5rHnkedB55Hn0eax5hHnkenR63HsAenR6kHrcepB64HrcepB66HrgepB69HroepB6dHr4epB6+Hr0enR7AHr4ewB63Hs4ewB7OHsEeuB66HsceuB7HHsUeuh69HtQeuh7UHscevh7AHsEevh7BHssetx64HsUetx7FHs4evR6+HssevR7LHtQewR7OHuQezh7FHt4ezh7eHuQexR7HHt4exx7UHt4e1B7LHuQe1B7kHt4eyx7BHuQe/h4XHyAf/h4YHxcf/h4EHxgfBB8aHxgfBB8dHxofBB8eHx0fBB/+Hh4f/h4gHx4fIB8XHy4fIB8uHyEfGB8aHycfGB8nHyUfGh8dHzQfGh80HycfHh8gHyEfFx8YHyUfFx8lHy4fHR8eH0IfHR9CHzQfHh8hH0IfIR8uHzkfLh8lHzkfJR8/HzkfJR8nHz8fJx80Hz8fNB9CHz8fQh8hHzkfPx9CHzkfXh93H3UfXh9kH24fXh9uH3cfZB9eH3QfZB90H30fXh91H3Qfdx9uH4Ufbh9kH4cffR90H4sfdR93H44fhR9uH4cfhx9kH5QfZB99H5Qfix90H5gfdB91H5gfdR+OH5gfdx+FH44ffR+LH5QfmB+OH5kfjh+FH5kfhR+fH5kfhR+HH58fhx+UH58flB+LH58fix+ZH58fix+YH5kfvR/EH8AfvR/AH8ofxB+9H90fvR/UH90fvR/KH9Qfyh/AH+MfwB/aH+MfwB/EH9ofxB/nH9ofxB/dH+cf3R/UH+sf1B/KH+Ef4R/KH+Mf6x/UH+Ef4x/aH/0f2h/nH/0f5x/dHwAg3R/rHwIg3R8CIAAg6x/hHwIg4R/jHwIg4x/9HwIg5x8AIP0f/R8AIAIgJyAgICogICAnIDAgKiAgIDcgICA6IDcgICAwIDogMCAnID0gJyBAID0gJyAqIEAgKiBOIEEgKiA3IE4gOiAwIEcgMCBUIEcgMCA9IFQgQCAqIEEgNyBcIE4gNyA6IFwgOiBHIFwgPSBkIFQgPSBAIGQgQCBBIGQgQSBOIFwgQSBcIGQgXCBHIF8gRyBUIF8gVCBkIF8gXCBfIGQghyCBIIoggSCHIJAgiiCBIJcggSCaIJcggSCQIJogkCCHIJ0ghyCgIJ0ghyCKIKAgiiCuIKEgiiCXIK4gmiCQIKcgkCC0IKcgkCCdILQgoCCKIKEglyCwIK4glyCaILAgmiCnILAgnSC2ILQgnSCgILYgoCChILYgoSCuILkgriCwILkgsCC/ILkgsCCnIL8gpyC0IL8gtCC2IL8gtiC5IL8gtiChILkg3iDkIPgg5CDvIPgg5CDeIP4g3iDpIP4g6SDeIPYg3iD4IPYg+CDvIAYh7yDkIPwg5CD+IPwg/iDpIAwh6SD2IAwh7yD8IAYhDCH2IBkh9iD4IB0h9iAdIRkh+CAGIR0hBiH8ICIh/CD+ICIh/iAMISIhDCEZISIhBiEiIR0hHSEiIRkhPiFEIVghRCFPIVghRCE+IV4hPiFJIV4hSSE+IVYhPiFYIVYhWCFPIWYhTyFEIVwhRCFeIVwhXiFJIWwhSSFWIWwhTyFcIWYhbCFWIXohViFYIWYhViFmIXohZiFcIYAhXCFeIWwhXCFsIYAheiFmIYAhgCFsIXohqCGkIbghqCG2IcEhqCG4IbYhuCGkIcUhpCG8IcUhpCGoIcshpCHLIbwhqCHBIcshwSG2IdohtiG4IcUhtiHFIdohxSG8IeAhvCHLIeAhyyHBIdoh2iHFIeAh4CHLIdohCCIEIg0iBCIIIh0iCCINIiUiCCIlIhYiDSIEIiciDSInIiUiBCIdIiciCCIsIh0iCCIWIiwiFiIlIkQiJSInIj4iHSJEIiciHSIsIkQiLCIWIkQiRCIlIj4iJyJEIj4iXSJkInYiZCJtInYiZCJdInMiXSJ2IowidiJtIoQibSJkIoYiZCJ8IoYiZCJzIooiZCKKInwicyJdIowihCJtIoYiiiJzIowijCJ2IpoidiKEIpoihiKgIoQihiJ8IqAifCKKIqAijCKaIooimiKEIqAioCKKIpoivSLEItYixCLNItYixCLcIs0ixCK9ItMivSLWIuwi1iLNIuQizSLcIuYixCLTIuoixCLqItwi0yK9Iuwi5CLNIuYi6iLTIuwi7CLWIvoi1iLkIvoi5iIAI+Qi5iLcIgAj3CLqIgAj7CL6Iuoi+iLkIgAjACPqIvoiKCM9IzsjKCM/Iz0jKCNCIz8jKCNEI0IjKCNHI0QjKCM7I0cjOyM9I1wjPSM/I1wjPyNCI1wjQiNEI1wjRCNHI1wjRyM7I1wjjSOFI6ojhSOhI6ojhSONI6MjjSOoI6MjhSOjI6EjjSOqI6gjqiOhI7ojoSO8I7ojoyOoI8EjqCPDI8EjoSOjI74joSO+I7wjoyPBI74jqCOqI9MjqCPTI8MjqiO6I9MjuiO8I9ojvCO+I9ojviPBI9ojwSPDI94jwyPTI94juiPaI94j2iPBI94j0yO6I94jOSQjJEYkIyQ5JEYkUCVUJVwlVCVQJVwlYyVoJWQlYyVkJWglgyV9JYglfSWDJaMlgyWIJZcliCV9JZ4lfSWjJZ4lgyW4JaMlgyWXJbgllyWIJbwliCWeJcEluCWXJbollyW8JbolvCWIJdAliCXBJdAlniXDJcElniWzJcMlniWjJbMlsyWjJdkloyW4JdsloyXbJdkluiW8Jd8lwyWzJdclsyXZJdcluCW6JdsluiXfJdsl3yW8JfIlvCXQJfQlvCX0JfIl0CXBJfYl0CX2JfQlwSXDJfYlwyXXJfYl1yXZJQsm2SXbJQAm2yXfJfIl2yXyJQAm9iXXJQsm2SUAJgsm9CX2JRkm9iULJhkmCyYAJg8mACYZJg8mACbyJRkm8iX0JRkmCyYPJhkmNCYxJkQmMSY0JkQmXSZYJn0mWCZdJn0mXSZ9JoAmfSZdJoAmgCZ9JpEmfSaAJp4mfSaeJpEmgCaRJp4mwybcJuUmwybSJtwmwybJJtImySbfJtImySbiJt8mySbYJuImySbDJtgmwyblJtgm5SbcJvMm5SbzJuYm3CbSJuom0ibfJuwm0ibsJuom3ybiJvkm3yb5Juwm4ibYJvAm2CblJuYm2CbmJvAm3CbqJvMm4ibwJvkm5ibzJv4m8ybqJv4m6iYEJ/4m6ibsJgQn7Cb5JgQn+SbwJgQn8Cb+JgQn8CbmJv4mIyc8J0UnIycyJzwnIycpJzInKSc/JzInKSdCJz8nKSc4J0InKScjJzgnIydFJzgnRSc8J1MnRSdTJ0YnPCcyJ0onMic/J0wnMidMJ0onPydCJ1knPydZJ0wnQic4J1AnOCdFJ0YnOCdGJ1AnPCdKJ1MnQidQJ1knRidTJ2EnRidhJ2knUydKJ2EnSidMJ2QnSidkJ2EnTCdZJ2QnWSdQJ2QnUCdpJ2QnUCdGJ2knZCdpJ2EngyecJ6UngyeSJ5wngyeJJ5IniSefJ5IniSeiJ58niSeYJ6IniSeDJ5gngyelJ5gnpSecJ7MnpSezJ6YnnCeSJ6onkiefJ6wnkiesJ6onnyeiJ7knnye5J6wnoieYJ7AnmCelJ6YnmCemJ7AnnCeqJ7MnoiewJ7knpiezJ74nsyeqJ74nqifDJ74nqiesJ8MnrCe5J8cnrCfHJ8MnuSewJ8cnsCemJ74nsCe+J8cnwyfHJ74n6ifmJ+Mn4yf8JwUo4yfmJ/wn5ifqJwIo5icCKP8n6if4JwIo6ifjJ/gn4ycFKPgnBSj8JxMoBSgTKAYo/CfmJwoo5if/Jwwo5icMKAoo/ycCKBko/ycZKAwoAij4JxAo+CcFKAYo+CcGKBAo/CcKKBMoAigQKBkoBigTKB4oEygKKB4oCigMKCUoCiglKB4oDCgZKCUoGSgQKCUoECgGKB4oECgeKCUoSChDKEsoQyhcKGUoQyhIKF0oQyhdKFwoSChfKF0oSChiKF8oSChLKGIoSyhjKGIoSyhlKGMoSyhDKGUoZShcKHMoZShzKGYoXShfKGwoXShsKGooXyhiKHkoXyh5KGwoYyhlKGYoXChdKGooXChqKHMoYihjKIgoYiiIKHkoYyhmKIgoZihzKIgocyhqKIMocyiDKIgoaihsKIMobCh5KIMoeSiIKIMooii8KMUooiioKLIooiiyKLwoqCi/KLIoqCjCKL8oqCiiKMMoqCjDKMIooijFKMMovCiyKMkoxSi8KNMoxSjTKMYosii/KMwosijMKMkovyjCKNkovyjZKMwowyjFKMYowyjGKNAovCjJKNMowijDKNAowijQKNkoxijTKN4o0yjJKN4oySjkKN4oySjMKOQozCjZKOQo2SjQKOQo0CjeKOQo0CjGKN4oDSkKKQYpDSkGKQ8pBikKKRQpDykGKSgpBikqKSgpBikUKSApBikgKSopFCkKKSIpFCkiKSApCikNKTApCikwKSIpDSkPKRopGikPKSgpKikgKUMpMCkNKT0pDSkaKT0pGikoKT0pIClHKUMpICkiKUcpIikwKUcpMCk9KUcpPSkoKT4pKCkqKT4pKilDKT4pRyk9KT4pQylHKT4paCljKWspYyl8KXopYyloKXwpaClzKXwpaCl1KXMpaClrKXUpayljKXopayl6KXkpfClzKYopcyl1KYwpdSlrKYIpayl5KZApaymQKYIpeil8KZMpiilzKYwpjCl1KZkpdSmCKZkpkCl5KZ0peSl6KZ0peimTKZ0pfCmKKZMpgimnKZkpgimQKacpkCmdKacpnSmTKZ4pkymKKZ4piimjKZ4piimMKaMpjCmZKacpjCmnKaMppymdKZ4poymnKZ4pxinLKdUpyynGKc8pzynGKdwpxinfKdwpxinVKd8p1SnLKeIpyynlKeIpyynPKeUpzynzKeYpzyncKfMp3ynVKewp1Sn5Kewp1SniKfkp5SnPKeYp3Cn1KfMp3CnfKfUp3ynsKfUp4in7Kfkp4inlKfsp5SnmKfsp5inzKf4p8yn1Kf4p9SkEKv4p9SnsKQQq7Cn5KQQq+Sn7KQQq+yn+KQQq+ynmKf4pLColKi8qJSosKjUqLyolKjwqJSo/KjwqJSo1Kj8qNSosKkIqLCpFKkIqLCovKkUqLypTKkYqLyo8KlMqPyo1KkwqNSpZKkwqNSpCKlkqRSovKkYqPCpiKlMqPCo/KmIqPypMKmIqQippKlkqQipFKmkqRSpGKmkqRipTKmkqUypiKmkqTCpZKmIqWSppKmIqgyqJKpIqiSqUKpIqiSqDKpgqgyqOKpgqjiqDKpsqgyqSKpsqkiqUKqsqlCqJKqEqiSqYKqEqmCqOKrEqjiqbKrEqlCqhKqsqsSqbKskqmyqSKsMqmyrDKskqkiqrKsMqqyqhKsMqoSqYKskqoSrJKsMqmCqxKskq4irqKuUq5SrqKvQq4irlKgor4ioKK/sq5Sr0Kgsr5SoLKwor9CrqKgEr6ioQKwEr6iriKhEr6ioRKxAr4ir7KhEr9CoBKwsrESv7Kh4r+yoKKx4rCisLKyMrCysBKycrCysnKyMrASsQKycrECsRKx4rECseKycrCisjKx4rIysnKx4rRitDK0srRitLK2ErQytbK2YrQytGK2orQytqK1srRithK2orYStLK3ArSytDK3ArQytmK3ArZitbK4ErWytqK4EraiuEK4EraithK4QrYStwK4grYSuIK4QrcCtmK4grZiuBK4griCuBK4QroyupK7IrqSu0K7IrqSujK8MroyvFK8MrxSujK7srxSu7K8YroyuyK8kroyvJK7srsivLK8krsiu0K8srtCupK8ErqSvDK8ErtCvBK8sruyvJK8YrySvLK+MryyvBK+MrwSvDK+krwSvpK+MrwyvFK+krxSvGK+krxivJK+krySvjK+krAywJLBIsCSwhLBIsCSwDLBgsAywSLCksAywpLBssEiwhLCssCSwYLC8sCSwvLCEsGCwDLDEsAywbLDEsKSwSLCssLywYLDEsGywpLD8sKyxFLCksKywhLEUsISwvLEUsMSw/LC8sMSwbLD8sPywpLEUsRSwvLD8sYixpLHssaSx9LHssaSxiLHgsYix7LJEsfSxpLIssaSyBLIssaSx4LI8saSyPLIEseCxiLJEsjyx4LJEskSx7LJ8seyx9LKMseyyjLJ8sfSyLLKMsiyyBLKMsgSyPLKMskSyfLI8soyyPLJ8sxyziLOAsxyzlLOIsxyznLOUsxyzsLOcsxyzgLOws5yzsLAYt4CziLAYt4izlLAYt5SznLAYt7CzgLAYtKi1ELU8tKi0xLUgtMS1NLUgtKi1PLTEtRC0qLUYtKi1ILUYtMS1PLU0tTy1ELV8tRC1GLWEtSC1NLWYtTS1oLWYtRC1hLV8tRi1ILXEtRi1xLWEtSC1mLXEtTS1PLXgtTS14LWgtTy1fLXgtXy1+LYUtXy1hLX4tYS1xLX4tcS1mLX4tZi1oLX4taC2FLX4taC14LYUteC1fLYUt5i3SLfIt0i3mLfItLy5DLj4uQy4vLj4umy6TLqouky6bLqouqi6+Lssuvi6qLssuvi7LLt4uyy6+Lt4u3i7tLvEu3i7xLu0u'));
 gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,farIndexBuffer);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,distantIndices,gl.STATIC_DRAW);
 
-const instanceFloats=20,instanceBytes=instanceFloats*4;
+const instanceFloats=35,instanceBytes=instanceFloats*4;
 const instanceBuffer=gl.createBuffer(),instanceData=new Float32Array((people.length+1)*instanceFloats);
 gl.bindBuffer(gl.ARRAY_BUFFER,instanceBuffer);gl.bufferData(gl.ARRAY_BUFFER,instanceData.byteLength,gl.DYNAMIC_DRAW);
-for(const [slot,size,offset] of [[3,4,0],[4,2,16],[5,1,24],[7,4,28],[8,3,44],[10,4,56]]){gl.enableVertexAttribArray(slot);gl.vertexAttribPointer(slot,size,gl.FLOAT,false,instanceBytes,offset);gl.vertexAttribDivisor(slot,1)}
+const bodyAttributes=[[3,4,0],[4,2,16],[5,1,24],[7,4,28],[8,4,44],[12,4,60],[10,4,76],[14,3,116],[15,3,128]];
+for(const [slot,size,offset] of bodyAttributes){gl.enableVertexAttribArray(slot);gl.vertexAttribPointer(slot,size,gl.FLOAT,false,instanceBytes,offset);gl.vertexAttribDivisor(slot,1)}
 const contactFlag=gl.getUniformLocation(prog,'contact'),contactVao=gl.createVertexArray();
 gl.bindVertexArray(contactVao);
 const shadowVertices=[];
@@ -799,7 +926,7 @@ for(const part of [0,-1,1]){
 }
 upload(gl.ARRAY_BUFFER,new Float32Array(shadowVertices));
 gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,3,gl.FLOAT,false,0,0);
-const shadowAttributes=[[3,4,0],[7,4,28],[8,3,44],[11,2,72]];
+const shadowAttributes=[[3,4,0],[7,4,28],[8,4,44],[12,4,60],[11,2,92],[13,4,100]];
 gl.bindBuffer(gl.ARRAY_BUFFER,instanceBuffer);
 for(const [slot,size,offset] of shadowAttributes){
  gl.enableVertexAttribArray(slot);gl.vertexAttribPointer(slot,size,gl.FLOAT,false,instanceBytes,offset);
@@ -832,7 +959,7 @@ let nearCount=0,farStart=capacity;
 function drawWalkers(start,count,buffer,indexCount){
  if(!count)return;
  gl.bindBuffer(gl.ARRAY_BUFFER,instanceBuffer);
- for(const [slot,size,offset] of [[3,4,0],[4,2,16],[5,1,24],[7,4,28],[8,3,44],[10,4,56]])gl.vertexAttribPointer(slot,size,gl.FLOAT,false,instanceBytes,instanceBytes*start+offset);
+ for(const [slot,size,offset] of bodyAttributes)gl.vertexAttribPointer(slot,size,gl.FLOAT,false,instanceBytes,instanceBytes*start+offset);
  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,buffer);
  gl.drawElementsInstanced(gl.TRIANGLES,indexCount,gl.UNSIGNED_SHORT,0,count);
 }
@@ -843,11 +970,11 @@ function uploadWalkers(){
  const person=people[i],dx=person[0]-eye[0],dy=person[1]-eye[1],z=person[2]+.84-eye[2];
  const forward=dx*sin+dy*cos,depth=cp*forward+sp*z,side=dx*cos-dy*sin,up=cp*z-sp*forward;
  if(dx*dx+dy*dy<1.35*1.35 || depth < -1.15 || Math.abs(side)>Math.max(0,depth)*tanX+1.15*(1+tanX) || Math.abs(up)>Math.max(0,depth)/1.44+2)continue;
- const at=instanceFloats*(dx*dx+dy*dy<64?nearCount++:--farStart);instanceData.set(person,at);instanceData[at+4]=routes[i].phase;instanceData[at+5]=routes[i].stride;instanceData[at+6]=-1;writeWalkPose(instanceData,at,routes[i].cycleLength);
+ const at=instanceFloats*(dx*dx+dy*dy<64?nearCount++:--farStart);instanceData.set(person,at);instanceData[at+4]=routes[i].phase;instanceData[at+5]=routes[i].stride;instanceData[at+6]=-1;writeWalkPose(instanceData,at,routes[i].feet);
  }
  const white=playerLook==='white';
  const portraitSlot=hasPortrait?Number(white):-1;
- instanceData.set([x,y,floorHeight(x,y),facing,playerPhase,playerStride,portraitSlot],instanceFloats*nearCount);writeWalkPose(instanceData,instanceFloats*nearCount,playerCycleLength);
+ instanceData.set([x,y,floorHeight(x,y),facing,playerPhase,playerStride,portraitSlot],instanceFloats*nearCount);writeWalkPose(instanceData,instanceFloats*nearCount,playerWalk,white);
  if(!white)nearCount++;
  gl.bindBuffer(gl.ARRAY_BUFFER,instanceBuffer);gl.bufferSubData(gl.ARRAY_BUFFER,0,instanceData);
 }
@@ -862,8 +989,8 @@ const dt=Math.min(.12,(now-last)/1000);last=now;updateWalkers(dt);
 followReach+=(zoomReach-followReach)*(1-Math.exp(-12*dt));const ox=x,oy=y;move(dt);const distance=Math.hypot(x-ox,y-oy);
 advancePreview(dt,distance>.00001);
 if(distance>.00001){const desired=Math.atan2(y-oy,x-ox);facing+=Math.atan2(Math.sin(desired-facing),Math.cos(desired-facing))*(1-Math.exp(-13*dt))}
-playerStride=stepAmount(playerStride,distance,dt,playerWalkSpeed);
-playerPhase=walkPhase(playerPhase,distance,playerCycleLength,playerStride);
+advanceFeet(playerWalk,x,y,facing,dt,referencePeriod,playerWalkSpeed);
+playerStride=playerWalk.amount;playerPhase=fullTurn*playerWalk.phase;
 uploadWalkers();uploadPhotos();const ratio=Math.min(devicePixelRatio,2),w=Math.round(view.clientWidth*ratio),h=Math.round(view.clientHeight*ratio);if(view.width!==w||view.height!==h){view.width=w;view.height=h}gl.viewport(0,0,w,h);const sidewalk=blocks.some(([l,s,r,n])=>x>l-1.45&&x<r+1.45&&y>s-1.45&&y<n+1.45);const look=focusPhoto();gl.uniform3fv(eye,look?.eye??cameraPosition());gl.uniform2f(angle,look?.yaw??yaw,look?.pitch??pitch);gl.uniform2f(scale,1.44*h/w,1.44);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.bindVertexArray(street);gl.bindTexture(gl.TEXTURE_2D,streetTexture);gl.uniform1i(crowdFlag,0);gl.drawArrays(gl.TRIANGLES,0,verts.length/6);gl.bindVertexArray(facadeVao);gl.drawElements(gl.TRIANGLES,facadeIndices.length,gl.UNSIGNED_INT,0);
 gl.bindVertexArray(additionsVao);gl.bindTexture(gl.TEXTURE_2D,galleryTexture);
 gl.drawElements(gl.TRIANGLES,placedFaces.length,gl.UNSIGNED_INT,0);
