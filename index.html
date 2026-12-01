@@ -217,12 +217,14 @@ pico.instantiate_detection_memory = function(size)
 }
 
 const view=document.querySelector('#view'),map=document.querySelector('#map'),ctx=map.getContext('2d'),blocks=[[-25, -58, -6, -39], [-25, -27, -6, -6], [-25, 6, -6, 27], [6, -58, 25, -39], [6, -27, 25, -6], [6, 6, 25, 27]],keys=new Set(),rad=Math.PI/180;
-let x=0,y=-3,yaw=0,pitch=-.085,drag=null;
+const defaultReach=3.85,minReach=1.75,maxReach=6.8,defaultPitch=-.17;
+let x=0,y=-3,yaw=0,pitch=defaultPitch;
+let zoomReach=defaultReach,followReach=defaultReach;
 
 let wantedYaw=yaw,wantedPitch=pitch;
 const spots=[['林荫十字路口',0,-3,0],['咖啡馆十字路口',0,-33,-.35],['咖啡馆门前',-13.125,-30,0],['沙面商店门前',15.5,2.8,0]];
 const people=Array.from({length:50},()=>[0,0,0,0]);
-function jump(i){const [,a,b,h]=spots[i];x=a;y=b;yaw=wantedYaw=h;pitch=wantedPitch=-.085;facing=Math.PI/2-yaw;playerStride=0;keys.clear()}
+function jump(i){const [,a,b,h]=spots[i];x=a;y=b;yaw=wantedYaw=h;pitch=wantedPitch=defaultPitch;facing=Math.PI/2-yaw;playerStride=0;keys.clear()}
 const spotMenu=document.querySelector('#spots');
 spots.forEach(([name],i)=>spotMenu.add(new Option(name,i)));
 spotMenu.onchange=()=>{if(spotMenu.value!=='')jump(+spotMenu.value);spotMenu.value='';view.focus()};
@@ -296,11 +298,11 @@ function updateWalkers(dt){
  });
 }
 updateWalkers(0);
-let followReach=2.7;
+
 function cameraPosition(){
- const aspect=view.clientWidth/Math.max(1,view.clientHeight);
- const ideal=Math.max(1.55,Math.min(2.7,1.4/aspect));
+ const aimHeight=1.64;
  const ground=pavement(x,y),c=Math.cos(pitch),sn=Math.sin(pitch),h=Math.sin(yaw),v=Math.cos(yaw);
+ const ideal=sn>0?Math.min(zoomReach,(aimHeight-.22)/sn):zoomReach;
  let clear=0;
  for(let i=1;i<=32;i++){
   const t=ideal*i/32,px=x-t*c*h,py=y-t*c*v;
@@ -308,16 +310,44 @@ function cameraPosition(){
   clear=t;
  }
  const reach=followReach=Math.min(followReach,clear);
- return [x-reach*c*h,y-reach*c*v,ground+1.69+reach*(.49-sn)];
+ return [x-reach*c*h,y-reach*c*v,ground+aimHeight-reach*sn];
 }
-const reset=()=>{x=0;y=-3;yaw=wantedYaw=0;pitch=wantedPitch=-.085;facing=Math.PI/2-yaw;playerStride=0;keys.clear()};document.querySelector('#reset').onclick=reset;
-document.querySelector('#hint').textContent=matchMedia('(pointer:coarse),(max-width:720px)').matches?'按住箭头行走 · 拖动画面转身':'W A S D 行走 · 拖动画面或按 ← → 转身';
+const reset=()=>{zoomReach=followReach=defaultReach;x=0;y=-3;yaw=wantedYaw=0;pitch=wantedPitch=defaultPitch;facing=Math.PI/2-yaw;playerStride=0;keys.clear()};document.querySelector('#reset').onclick=reset;
+document.querySelector('#hint').textContent=matchMedia('(pointer:coarse),(max-width:720px)').matches?'按箭头走动 · 单指转向 · 双指缩放':'W A S D 行走 · 拖动画面或按 ← → 转身';
 const treeBases=[[-3.3, -47], [-3.3, -22], [-3.3, -8], [-3.3, 18], [3.4, -47], [3.4, -22], [3.4, -8], [3.4, 18]];function shopFloor(x,y){return [[-13.125,-27],[15.5,6]].some(([c,f])=>((Math.abs(x-c)<1.19 && y>f-.5 && y<f+.6)||(Math.abs(x-c)<2.16 && y>=f+.45 && y<f+5.05)))}
 function canWalk(a,b){return !treeBases.some(([tx,ty])=>Math.hypot(a-tx,b-ty)<.45)&&Math.abs(a)<24.2&&b>-50&&b<21.3&&!people.some(([px,py])=>Math.hypot(px-a,py-b)<.44)&&(shopFloor(a,b)||!blocks.some(([l,s,r,n])=>a>l-.3&&a<r+.3&&b>s-.3&&b<n+.3))}
 const controls=['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'];
 onkeydown=e=>{if(!panel.open && controls.includes(e.code)){keys.add(e.code);e.preventDefault()}};onkeyup=e=>keys.delete(e.code);onblur=()=>keys.clear();
 for(const button of document.querySelectorAll('[data-key]')){button.onpointerdown=e=>{e.preventDefault();button.setPointerCapture(e.pointerId);keys.add(button.dataset.key)};button.onlostpointercapture=()=>keys.delete(button.dataset.key)}
-view.onpointerdown=e=>{view.focus();view.setPointerCapture(e.pointerId);drag=[e.pointerId,e.clientX,e.clientY]};view.onpointermove=e=>{if(!drag||e.pointerId!==drag[0])return;wantedYaw+=(e.clientX-drag[1])*.004;wantedPitch=Math.max(-.75,Math.min(.65,wantedPitch-(e.clientY-drag[2])*.003));drag=[e.pointerId,e.clientX,e.clientY]};view.onlostpointercapture=()=>drag=null;
+const touches=new Map();
+let pinch=null;
+function touchDistance(){
+ const [a,b]=touches.values();
+ return Math.hypot(a.x-b.x,a.y-b.y);
+}
+function rebaseGesture(){
+ pinch=touches.size===2?{gap:Math.max(1,touchDistance()),reach:zoomReach}:null;
+}
+view.onpointerdown=e=>{
+ if(e.pointerType==='mouse'&&e.button!==0)return;
+ view.focus();view.setPointerCapture(e.pointerId);
+ touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ rebaseGesture();
+};
+view.onpointermove=e=>{
+ const previous=touches.get(e.pointerId);
+ if(!previous)return;
+ touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ if(pinch){
+  zoomReach=Math.max(minReach,Math.min(maxReach,pinch.reach*pinch.gap/Math.max(1,touchDistance())));
+ }else if(touches.size===1){
+  wantedYaw+=(e.clientX-previous.x)*.004;
+  wantedPitch=Math.max(-.75,Math.min(.65,wantedPitch-(e.clientY-previous.y)*.003));
+ }
+};
+function endTouch(e){if(touches.delete(e.pointerId))rebaseGesture()}
+view.onpointerup=endTouch;view.onpointercancel=endTouch;view.onlostpointercapture=endTouch;
+window.addEventListener('blur',()=>{touches.clear();pinch=null});
 function move(dt){wantedYaw+=((+keys.has('ArrowRight'))-(+keys.has('ArrowLeft')))*1.75*dt;
 const ease=1-Math.exp(-16*dt);yaw+=(wantedYaw-yaw)*ease;pitch+=(wantedPitch-pitch)*ease;
 const f=+(keys.has('KeyW')||keys.has('ArrowUp'))-+(keys.has('KeyS')||keys.has('ArrowDown')),s=+keys.has('KeyD')-+keys.has('KeyA'),step=3.7*dt/Math.max(1,Math.hypot(f,s)),a=x+step*(f*Math.sin(yaw)+s*Math.cos(yaw)),b=y+step*(f*Math.cos(yaw)-s*Math.sin(yaw));if(canWalk(a,y))x=a;if(canWalk(x,b))y=b}
@@ -398,7 +428,7 @@ function uploadPhotos(){if(version===headVersion)return;gl.activeTexture(gl.TEXT
 const tide=gl.getUniformLocation(prog,'tide'),eye=gl.getUniformLocation(prog,'eye'),angle=gl.getUniformLocation(prog,'angle'),scale=gl.getUniformLocation(prog,'scale');const img=new Image();img.onload=()=>{gl.bindTexture(gl.TEXTURE_2D,streetTexture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,img);gl.generateMipmap(gl.TEXTURE_2D);gl.enable(gl.DEPTH_TEST);gl.clearColor(.47,.66,.80,1);let last=performance.now();
 function draw(now){gl.uniform1f(tide,now*.00075);
 const dt=Math.min(.12,(now-last)/1000);last=now;updateWalkers(dt);
-followReach+=dt*3.6;const ox=x,oy=y;move(dt);const distance=Math.hypot(x-ox,y-oy);
+followReach+=(zoomReach-followReach)*(1-Math.exp(-12*dt));const ox=x,oy=y;move(dt);const distance=Math.hypot(x-ox,y-oy);
 if(distance>.00001){const desired=Math.atan2(y-oy,x-ox);facing+=Math.atan2(Math.sin(desired-facing),Math.cos(desired-facing))*(1-Math.exp(-13*dt));playerPhase+=distance*4.25}
 playerStride+=(Number(distance>.00001)-playerStride)*Math.min(1,dt*15);
 uploadWalkers();uploadPhotos();const ratio=Math.min(devicePixelRatio,2),w=Math.round(view.clientWidth*ratio),h=Math.round(view.clientHeight*ratio);if(view.width!==w||view.height!==h){view.width=w;view.height=h}gl.viewport(0,0,w,h);const sidewalk=blocks.some(([l,s,r,n])=>x>l-1.45&&x<r+1.45&&y>s-1.45&&y<n+1.45);const look=focusPhoto();gl.uniform3fv(eye,look?.eye??cameraPosition());gl.uniform2f(angle,look?.yaw??yaw,look?.pitch??pitch);gl.uniform2f(scale,1.44*h/w,1.44);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.bindVertexArray(street);gl.bindTexture(gl.TEXTURE_2D,streetTexture);gl.uniform1i(crowdFlag,0);gl.drawArrays(gl.TRIANGLES,0,verts.length/6);
