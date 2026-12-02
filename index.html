@@ -8,9 +8,9 @@
   const entry=new URL(location.href);
   const requested=entry.searchParams.get('version');
   const active=document.querySelector('meta[name="active-version"]').content;
-  const version=Object.hasOwn(versions,requested)?requested:active;
+  const version=Object.prototype.hasOwnProperty.call(versions,requested)?requested:active;
   const destination=new URL(versions[version]||versions.v5,entry);
   entry.searchParams.delete('version');destination.search=entry.search;destination.hash=entry.hash;
-  if(version==='v5')destination.searchParams.set('rev','stream-1');
+  if(version==='v5')destination.searchParams.set('rev','motion-2');
   location.replace(destination.href);
 </script></head><body><a href="v5/">进入摩天大楼漫游</a></body></html>
