@@ -1,0 +1,1399 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>广州沙面 · 自由步行</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#8699ac;font:16px/1.45 system-ui,"Microsoft YaHei",sans-serif;color:white}#view{display:block;width:100vw;height:100dvh;touch-action:none;cursor:grab;outline-offset:-4px}#view:active{cursor:grabbing}header{position:fixed;inset:0 0 auto;padding:22px;background:linear-gradient(#22191499,transparent);pointer-events:none}h1{font-size:24px;letter-spacing:.08em;margin:0}#map{position:fixed;right:18px;top:18px;width:108px;height:108px;background:#19272be8;border:1px solid #fff7;border-radius:12px}footer{position:fixed;bottom:0;left:0;right:0;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px max(18px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom));background:linear-gradient(transparent,#211710a6);pointer-events:none}button{cursor:pointer;pointer-events:auto;font:inherit;color:white;background:#211d19e0;border:1px solid #fff7;border-radius:10px;min-height:44px;padding:0 14px}span{background:#211d19db;padding:9px 14px;border-radius:10px;font-size:14px}#pad{display:none;touch-action:none;pointer-events:auto;background:transparent;padding:0;grid-template-columns:repeat(3,46px);gap:4px}#pad button{touch-action:none;padding:0;font-size:22px}#pad button:first-child{grid-column:2}#pad button:nth-child(2){grid-column:1}#pad button:active{background:#9c592e}@media(pointer:coarse),(max-width:720px){#pad{display:grid}footer{align-items:end}#hint{position:fixed;top:60px;left:20px;background:#211d19b0;font-size:12px}#map{width:80px;height:80px}}select{pointer-events:auto;font:inherit;color:white;background:#211d19ec;border:1px solid #fff8;padding:0 10px;height:44px;border-radius:10px}nav{position:fixed;top:138px;right:18px}#map{cursor:pointer}@media(max-width:720px){nav{top:106px}select{max-width:125px}}</style>
+<canvas id="view" tabindex="0" aria-label="肩后跟随视角街区，WASD 行走，左右方向键转身"></canvas><header><h1>广州沙面</h1></header><canvas id="map" width="200" height="200" aria-label="街区地图与当前位置"></canvas><nav><button id="addPhoto">我的形象</button><button id="quickLook" type="button">切换形象</button><select id="spots" aria-label="选择街区视点"><option value="">前往视点</option></select></nav><footer><span id="hint"></span><div id="pad" role="group" aria-label="移动摇杆"><button data-key="KeyW" aria-label="前进">↑</button><button data-key="KeyA" aria-label="左移">←</button><button data-key="KeyS" aria-label="后退">↓</button><button data-key="KeyD" aria-label="右移">→</button></div><button id="reset">回到街口</button></footer>
+<style>
+nav{display:grid;gap:8px;justify-items:end}
+#quickLook{border-color:#e9efe68c}
+@media(pointer:coarse),(max-width:720px){
+ #pad{display:block;position:relative;width:126px;height:126px;touch-action:none;user-select:none;-webkit-user-select:none;border-radius:50%;border:1px solid #fffffe91;background:radial-gradient(circle,#23302494,#15201cc7);box-shadow:inset 0 0 0 9px #ffffff0c}
+ #pad::after{content:"";position:absolute;left:50%;top:50%;width:32px;height:32px;background:#eeeee6;border-radius:50%;box-shadow:0 2px 6px #0006;transform:translate(calc(-50% + var(--stick-x,0px)),calc(-50% + var(--stick-y,0px)));pointer-events:none}
+ #pad button{position:absolute;border:0;background:transparent;color:#f0f3e8d9;font-size:17px;min-height:36px;width:40px;height:36px;line-height:1}
+ #pad button:nth-child(1){top:0;left:calc(50% - 20px)}
+ #pad button:nth-child(2){left:0;top:calc(50% - 18px)}
+ #pad button:nth-child(3){bottom:0;left:calc(50% - 20px)}
+ #pad button:nth-child(4){right:0;top:calc(50% - 18px)}
+ #pad button:focus-visible{outline:2px solid white}
+ #personToast{top:auto;bottom:calc(24px + env(safe-area-inset-bottom));width:max-content;max-width:70vw;font-size:13px;z-index:2}
+}
+#photoPanel{width:min(88vw,400px);border:1px solid #e1efff66;border-radius:28px;color:white;padding:clamp(26px,7vw,44px);background:radial-gradient(ellipse at 110% 110%,#e0e3e9 1%,#b3c7df 20%,transparent 53%),linear-gradient(130deg,#123575f5 7%,#295c9df5 60%,#77a1c7ee);backdrop-filter:blur(20px);box-shadow:inset 0 1px 1px #fff4,0 22px 70px #071e4970}
+#photoPanel::backdrop{background:#06193391;backdrop-filter:blur(5px)}
+.photoActions{display:grid;justify-items:start;gap:28px;padding:8px 0}
+#photoPanel button{min-height:48px;font:inherit;border-radius:999px}
+#selectPhoto{display:flex;align-items:center;justify-content:space-between;gap:16px;width:100%;padding:12px 0;color:white;background:none;border:0;border-radius:0!important;font-size:clamp(22px,5.7vw,30px)!important;font-weight:550!important;text-align:left}
+#selectPhoto::after{content:"";flex:0 0 38px;height:38px;box-sizing:border-box;border:1px solid #fffc;border-radius:50%;background:linear-gradient(white,white) center/12px 2px no-repeat,linear-gradient(white,white) center/2px 12px no-repeat}
+#switchLook{background:#123366ad;color:#e2ebff;border:1px solid #e8efff94;padding:0 23px;cursor:pointer}
+#selectPhoto:focus-visible,#switchLook:focus-visible{outline:2px solid white;outline-offset:5px}
+#cropInfo:empty,#personToast:empty{display:none}#cropInfo{font-size:14px;margin:16px 0 0;background:#103069;color:white;padding:8px 12px;border-radius:8px}
+#personToast{position:fixed;left:50%;top:14%;transform:translateX(-50%);color:white;background:#243b30ed;border-radius:10px;padding:9px 14px;pointer-events:none;max-width:75vw}
+@media(pointer:coarse),(max-width:720px){#personToast{top:auto}}
+</style>
+<dialog id="photoPanel" aria-label="我的形象"><div class="photoActions"><button id="selectPhoto" type="button">选择自己的照片</button><input hidden type="file" id="filePick" accept="image/*"><button id="switchLook" type="button">切换形象</button></div><p id="cropInfo" role="status"></p></dialog><div id="personToast" role="status" aria-live="polite"></div>
+<script>/* This library is released under the MIT license, see https://github.com/nenadmarkus/picojs */
+const pico = {}
+
+pico.unpack_cascade = function(bytes)
+{
+	//
+	const dview = new DataView(new ArrayBuffer(4));
+	/*
+		we skip the first 8 bytes of the cascade file
+		(cascade version number and some data used during the learning process)
+	*/
+	let p = 8;
+	/*
+		read the depth (size) of each tree first: a 32-bit signed integer
+	*/
+	dview.setUint8(0, bytes[p+0]), dview.setUint8(1, bytes[p+1]), dview.setUint8(2, bytes[p+2]), dview.setUint8(3, bytes[p+3]);
+	const tdepth = dview.getInt32(0, true);
+	p = p + 4
+	/*
+		next, read the number of trees in the cascade: another 32-bit signed integer
+	*/
+	dview.setUint8(0, bytes[p+0]), dview.setUint8(1, bytes[p+1]), dview.setUint8(2, bytes[p+2]), dview.setUint8(3, bytes[p+3]);
+	const ntrees = dview.getInt32(0, true);
+	p = p + 4
+	/*
+		read the actual trees and cascade thresholds
+	*/
+	const tcodes_ls = [];
+	const tpreds_ls = [];
+	const thresh_ls = [];
+	for(let t=0; t<ntrees; ++t)
+	{
+		// read the binary tests placed in internal tree nodes
+		Array.prototype.push.apply(tcodes_ls, [0, 0, 0, 0]);
+		Array.prototype.push.apply(tcodes_ls, bytes.slice(p, p+4*Math.pow(2, tdepth)-4));
+		p = p + 4*Math.pow(2, tdepth)-4;
+		// read the prediction in the leaf nodes of the tree
+		for(let i=0; i<Math.pow(2, tdepth); ++i)
+		{
+			dview.setUint8(0, bytes[p+0]), dview.setUint8(1, bytes[p+1]), dview.setUint8(2, bytes[p+2]), dview.setUint8(3, bytes[p+3]);
+			tpreds_ls.push(dview.getFloat32(0, true));
+			p = p + 4;
+		}
+		// read the threshold
+		dview.setUint8(0, bytes[p+0]), dview.setUint8(1, bytes[p+1]), dview.setUint8(2, bytes[p+2]), dview.setUint8(3, bytes[p+3]);
+		thresh_ls.push(dview.getFloat32(0, true));
+		p = p + 4;
+	}
+	const tcodes = new Int8Array(tcodes_ls);
+	const tpreds = new Float32Array(tpreds_ls);
+	const thresh = new Float32Array(thresh_ls);
+	/*
+		construct the classification function from the read data
+	*/
+	function classify_region(r, c, s, pixels, ldim)
+	{
+		 r = 256*r;
+		 c = 256*c;
+		 let root = 0;
+		 let o = 0.0;
+		 const pow2tdepth = Math.pow(2, tdepth) >> 0; // '>>0' transforms this number to int
+
+		 for(let i=0; i<ntrees; ++i)
+		 {
+			let idx = 1;
+			for(let j=0; j<tdepth; ++j)
+				// we use '>> 8' here to perform an integer division: this seems important for performance
+				idx = 2*idx + (pixels[((r+tcodes[root + 4*idx + 0]*s) >> 8)*ldim+((c+tcodes[root + 4*idx + 1]*s) >> 8)]<=pixels[((r+tcodes[root + 4*idx + 2]*s) >> 8)*ldim+((c+tcodes[root + 4*idx + 3]*s) >> 8)]);
+
+			 o = o + tpreds[pow2tdepth*i + idx-pow2tdepth];
+
+			 if(o<=thresh[i])
+				 return -1;
+
+			 root += 4*pow2tdepth;
+		}
+		return o - thresh[ntrees-1];
+	}
+	/*
+		we're done
+	*/
+	return classify_region;
+}
+
+pico.run_cascade = function(image, classify_region, params)
+{
+	const pixels = image.pixels;
+	const nrows = image.nrows;
+	const ncols = image.ncols;
+	const ldim = image.ldim;
+
+	const shiftfactor = params.shiftfactor;
+	const minsize = params.minsize;
+	const maxsize = params.maxsize;
+	const scalefactor = params.scalefactor;
+
+	let scale = minsize;
+	const detections = [];
+
+	while(scale<=maxsize)
+	{
+		const step = Math.max(shiftfactor*scale, 1) >> 0; // '>>0' transforms this number to int
+		const offset = (scale/2 + 1) >> 0;
+
+		for(let r=offset; r<=nrows-offset; r+=step)
+			for(let c=offset; c<=ncols-offset; c+=step)
+			{
+				const q = classify_region(r, c, scale, pixels, ldim);
+				if (q > 0.0)
+					detections.push([r, c, scale, q]);
+			}
+		
+		scale = scale*scalefactor;
+	}
+
+    return detections;
+}
+
+pico.cluster_detections = function(dets, iouthreshold)
+{
+	/*
+		sort detections by their score
+	*/
+	dets = dets.sort(function(a, b) {
+		return b[3] - a[3];
+	});
+	/*
+		this helper function calculates the intersection over union for two detections
+	*/
+	function calculate_iou(det1, det2)
+	{
+		// unpack the position and size of each detection
+		const r1=det1[0], c1=det1[1], s1=det1[2];
+		const r2=det2[0], c2=det2[1], s2=det2[2];
+		// calculate detection overlap in each dimension
+		const overr = Math.max(0, Math.min(r1+s1/2, r2+s2/2) - Math.max(r1-s1/2, r2-s2/2));
+		const overc = Math.max(0, Math.min(c1+s1/2, c2+s2/2) - Math.max(c1-s1/2, c2-s2/2));
+		// calculate and return IoU
+		return overr*overc/(s1*s1+s2*s2-overr*overc);
+	}
+	/*
+		do clustering through non-maximum suppression
+	*/
+	const assignments = new Array(dets.length).fill(0);
+	const clusters = [];
+	for(let i=0; i<dets.length; ++i)
+	{
+		// is this detection assigned to a cluster?
+		if(assignments[i]==0)
+		{
+			// it is not:
+			// now we make a cluster out of it and see whether some other detections belong to it
+			let r=0.0, c=0.0, s=0.0, q=0.0, n=0;
+			for(let j=i; j<dets.length; ++j)
+				if(calculate_iou(dets[i], dets[j])>iouthreshold)
+				{
+					assignments[j] = 1;
+					r = r + dets[j][0];
+					c = c + dets[j][1];
+					s = s + dets[j][2];
+					q = q + dets[j][3];
+					n = n + 1;
+				}
+			// make a cluster representative
+			clusters.push([r/n, c/n, s/n, q]);
+		}
+	}
+
+	return clusters;
+}
+
+pico.instantiate_detection_memory = function(size)
+{
+	/*
+		initialize a circular buffer of `size` elements
+	*/
+	let n = 0;
+	const memory = [];
+	for(let i=0; i<size; ++i)
+		memory.push([]);
+	/*
+		build a function that:
+		(1) inserts the current frame's detections into the buffer;
+		(2) merges all detections from the last `size` frames and returns them
+	*/
+	function update_memory(dets)
+	{
+		memory[n] = dets;
+		n = (n+1)%memory.length;
+		dets = [];
+		for(i=0; i<memory.length; ++i)
+			dets = dets.concat(memory[i]);
+		//
+		return dets;
+	}
+	/*
+		we're done
+	*/
+	return update_memory;
+}
+
+const view=document.querySelector('#view'),map=document.querySelector('#map'),ctx=map.getContext('2d'),blocks=[[-25, -58, -6, -39], [-25, -27, -6, -6], [-25, 6, -6, 27], [6, -58, 25, -39], [6, -27, 25, -6], [6, 6, 25, 27]],keys=new Set(),rad=Math.PI/180;
+const defaultReach=3.55,minReach=1.75,maxReach=6.8,defaultPitch=-.17;
+const arrival={x:-12.0,y:-31.0,yaw:Math.PI+.63,pitch:-.09};
+let x=arrival.x,y=arrival.y,yaw=arrival.yaw,pitch=arrival.pitch;
+let zoomReach=defaultReach,followReach=defaultReach;
+
+let wantedYaw=yaw,wantedPitch=pitch;
+const spots=[['林荫十字路口',0,-3,0],['咖啡馆十字路口',0,-33,-.35],['咖啡馆门前',-13.125,-30,0],['沙面餐厅门前',15.5,2.8,0],['薄荷绿双层拱廊',-20,1,0],['灰石街角洋楼',-2,1.5,-.9],['黄色洋楼',15,-.4,Math.PI],['沙面字墙与展厅',arrival.x,arrival.y,arrival.yaw],['拱廊咖啡长廊',-21.15,9.4,0],['灰石咖啡馆内',-10.57,9.4,0],['沙面餐厅内',15.5,9.2,0]];
+const people=Array.from({length:50},()=>[0,0,0,0]);
+function jump(i){endLookPreview();const [,a,b,h]=spots[i];x=a;y=b;yaw=wantedYaw=h;pitch=wantedPitch=i===7?arrival.pitch:defaultPitch;facing=Math.PI/2-yaw;playerStride=0;resetFeet(playerWalk,x,y,facing);stopControls()}
+const spotMenu=document.querySelector('#spots');
+spots.forEach(([name],i)=>spotMenu.add(new Option(name,i)));
+spotMenu.onchange=()=>{if(spotMenu.value!=='')jump(+spotMenu.value);spotMenu.value='';view.focus()};
+map.onclick=e=>{const rect=map.getBoundingClientRect(),mx=((e.clientX-rect.left)/rect.width*200-100)/2.46,my=(64-(e.clientY-rect.top)/rect.height*200)/2.46;
+let closest=0;spots.forEach((p,i)=>{if(Math.hypot(mx-p[1],my-p[2])<Math.hypot(mx-spots[closest][1],my-spots[closest][2]))closest=i});jump(closest)};
+
+// A complete cycle of the supplied side-view animation spans 38 frames at 30 fps.
+const fullTurn=2*Math.PI, playerCycleLength=.87, referencePeriod=38/30,playerWalkSpeed=playerCycleLength/referencePeriod;
+
+function stepAmount(previous,distance,dt,cruiseSpeed){
+ if(!dt)return previous;
+ const target=Math.min(1,distance/(dt*cruiseSpeed));
+ const amount=previous+(target-previous)*(1-Math.exp(-9*dt));
+ return amount<.001?0:amount;
+}
+const playerWalk=footState(0);
+let facing=Math.PI/2-yaw,playerPhase=0,playerStride=0,playerSpeed=0;
+function pavement(a,b){return (blocks.some(([l,s,r,n])=>a>l-1.45&&a<r+1.45&&b>s-1.45&&b<n+1.45)?.13:0)}
+// Coordinates are in the street model's ground plane. Third values mark optional dwell times.
+function itinerary(i){
+ const lane=(Math.floor(i/10)-2)*.19;
+ const west=-4.5+lane,east=4.5+lane,upper=3.15+lane,lower=-3.2+lane;
+ const windowX=(i%10===8?17:-17)+2*lane;
+ const arcadeStop=[windowX,4.96,3.2,Math.PI/2],yellowStop=[windowX,-4.97,2.8,-Math.PI/2];
+ const cafe=-13.125,store=15.5,north=-29.45+lane,south=-35.63+lane;
+ const cafeVisit=[[cafe-.46,north],[cafe-.46,-26.7],[cafe-.62,-23.55,2.5],[cafe+.62,-23.55],[cafe+.46,-26.7],[cafe+.46,north]];
+ const storeVisit=[[store-.46,upper],[store-.46,6.65],[store-.64,9.65,3.6],[store+.62,9.65],[store+.46,6.65],[store+.46,upper]];
+ const walks=[
+  [[west,upper],...storeVisit,[21,upper],[21,lower],[west,lower]],
+  [[-20,north],...cafeVisit,[east,north],[east,south],[-20,south]],
+  [[west,upper],[east,upper],[east,20],[west,20],[-4.92,16],[-4.94,12+2*lane,2.6,Math.PI],[-4.78,9]],
+  [[west,south],[east,south],[east,lower],[21,lower],[21,upper],[west,upper]],
+  [[-21,lower],[west,lower],[west,north],...cafeVisit.slice().reverse(),[-21,north],[-21,south],[east,south],[east,upper],[-21,upper]],
+  [[east,north],[20,north],[20,south],[east,south],[east,-45],[west,-45],[west,north]],
+  [[west,north],[west,upper],...storeVisit,[21,upper],[21,lower],[east,lower],[east,south],[-20,south],[-20,north],...cafeVisit],
+  [[west,19],[west,lower],[-21,lower],[-21,upper],[-19,4.8],arcadeStop,[-14,4.65],[east,upper],[east,19]],
+  [[west,south],[west,lower],[east,lower],[15,-4.7],yellowStop,[20,-4.7],[21,lower],[east,lower],[east,north],[21,north],[21,south]],
+  [[-21,upper],...storeVisit,[22,upper],[22,lower],[-21,lower]]
+ ];
+ const stopLane=(Math.floor(i/10)-2)*.14;
+ const visitors={
+  2:[[-4.55,2.95],[-10.55,3.45],[-10.55,6.55],[-10.55+stopLane,12.15,2.65,Math.PI/2],[-10.12,13.10],[-10.12,6.60],[-10.12,3.30],[-4.1,2.95],[-4.1,-2.9],[4.35,-2.9],[4.35,3.0]],
+  7:[[-20,2.8],[-21.14,4.85],[-21.14,7.7],[-21.14+stopLane,16.5,2.6,Math.PI/2],[-20.70,16.7],[-20.70,7.9],[-20.70,4.45],[-17,3],[-5,3],[-5,-3],[-20,-3]],
+  3:[[-4.6,-32.2],[-13.45,-34.0],[-13.45,-39.7],[-13.45+stopLane,-45.2,3.4,-Math.PI/2],[-13.05,-45.70],[-13.05,-39.65],[-13.05,-35],[-4.6,-34.0],[-4.6,-29.55],[4.5,-29.55],[4.5,-32.2]]
+ };
+ const points=visitors[i%10]||walks[i%walks.length];
+ return Math.floor(i/10)%2 ? points.reverse() : points;
+}
+// Round each corner with a tangent quadratic arc. Straight door approaches stay inside the opening.
+function buildRoute(i){
+ const corners=itinerary(i),path=[];
+ const count=corners.length;
+ for(let k=0;k<count;k++){
+  const a=corners[(k+count-1)%count],b=corners[k],c=corners[(k+1)%count];
+  const incoming=Math.hypot(a[0]-b[0],a[1]-b[1]),outgoing=Math.hypot(c[0]-b[0],c[1]-b[1]);
+  const radius=Math.min(.66,incoming*.28,outgoing*.28);
+  const entry=[b[0]+(a[0]-b[0])*radius/incoming,b[1]+(a[1]-b[1])*radius/incoming];
+  const exit=[b[0]+(c[0]-b[0])*radius/outgoing,b[1]+(c[1]-b[1])*radius/outgoing];
+  for(let j=0;j<=6;j++){
+   const t=j/6,u=1-t;
+   path.push([u*u*entry[0]+2*u*t*b[0]+t*t*exit[0],u*u*entry[1]+2*u*t*b[1]+t*t*exit[1],j===3?(b[2]||0):0,b[3]]);
+  }
+ }
+ const segments=path.map((a,j)=>{
+  const b=path[(j+1)%path.length],dx=b[0]-a[0],dy=b[1]-a[1];
+  return {a,dx,dy,len:Math.hypot(dx,dy),heading:Math.atan2(dy,dx),pause:b[2],look:b[3]};
+ }).filter(seg=>seg.len>.00001);
+ let dist=segments.reduce((sum,seg)=>sum+seg.len,0)*((.4103+i*.618033989)%1),k=0;
+ while(k<segments.length-1&&dist>=segments[k].len)dist-=segments[k++].len;
+ const cycleLength=.80+(i*17%23)*.004;
+ const period=referencePeriod*(.93+(i*37%49)*.0028),speed=cycleLength/period;
+ // Work backwards from turns and stops so braking starts on the approach.
+ for(let j=0;j<segments.length;j++){
+  const segment=segments[j],next=segments[(j+1)%segments.length];
+  const bend=Math.abs(angleDelta(next.heading,segment.heading));
+  segment.endSpeed=segment.pause?0:speed/(1+Math.min(1.1,bend/Math.max(.09,segment.len))*.42);
+ }
+ for(let j=segments.length*2-1;j>=0;j--){
+  const segment=segments[j%segments.length],next=segments[(j+1)%segments.length];
+  segment.endSpeed=Math.min(segment.endSpeed,Math.sqrt(next.endSpeed**2+2*1.4*next.len));
+ }
+ return {segments,k,dist,wait:0,speed,period,feet:footState(i),velocity:speed,phase:(i*.81)%fullTurn,stride:1,
+  lateral:0,offsetX:0,offsetY:0,pass:0,passHold:0,pace:1,look:null};
+}
+const routes=people.map((_,i)=>buildRoute(i));
+function angleDelta(target,current){return Math.atan2(Math.sin(target-current),Math.cos(target-current))}
+function streetClear(px,py){
+ if(furniture.some(r=>containsXY(px,py,r,.18)))return false;
+ if(Math.abs(px)>=24.2||py<=-50||py>=21.3)return false;
+ for(const [tx,ty] of treeBases)if((px-tx)**2+(py-ty)**2<.45**2)return false;
+ return shopFloor(px,py)||!blocks.some(([l,s,r,n])=>px>l-.30&&px<r+.30&&py>s-.30&&py<n+.30);
+}
+function floorHeight(px,py){return shopFloor(px,py)?.151:pavement(px,py)}
+// Smooth the torso across the curb; sample the paving independently under each shoe.
+function curbHeight(px,py){
+ let edge=-1;
+ for(const [l,s,r,n] of blocks){
+  edge=Math.max(edge,Math.min(px-l+1.45,r+1.45-px,py-s+1.45,n+1.45-py));
+ }
+ const t=Math.max(0,Math.min(1,.5+edge/.44));
+ return .13*t*t*(3-2*t)+(shopFloor(px,py)?.021:0);
+}
+
+// Shoulder and elbow angles from the hand-drawn reference; feet are placed independently in world space.
+const referencePoses=[
+ [0,-27,5],
+ [2,-29,6],
+ [5,-23,7],
+ [8,-11,9],
+ [10,1,12],
+ [13,13,15],
+ [16,21,18],
+ [19,24,19],
+ [20.14,25,18],
+ [22,24,17],
+ [25,17,16],
+ [27.5,7,12],
+ [30,-6,9],
+ [32,-15,7],
+ [34,-22,5],
+ [36,-25,5],
+ [38,-27,5]
+];
+// Periodic monotone cubic interpolation follows the drawn poses without overshooting the floor.
+function sampleDrawing(frame,column){
+ let i=0;
+ while(i<referencePoses.length-2 && referencePoses[i+1][0]<frame)i++;
+ const last=referencePoses.length-1,a=referencePoses[i],b=referencePoses[i+1];
+ const before=referencePoses[(i+last-1)%last],after=referencePoses[(i+2)%last];
+ const h=b[0]-a[0],t=(frame-a[0])/h;
+ const slope=(b[column]-a[column])/h;
+ const left=(a[column]-before[column])/((a[0]-before[0]+38)%38);
+ const right=(after[column]-b[column])/((after[0]-b[0]+38)%38);
+ const tangent=(x,y)=>x*y>0?2*x*y/(x+y):0;
+ const m=tangent(left,slope),n=tangent(slope,right),u=1-t;
+ return u*u*((1+2*t)*a[column]+t*h*m)+t*t*((3-2*t)*b[column]-u*h*n);
+}
+const poseSamples=152,poseTable=new Float32Array((poseSamples+1)*2);
+for(let i=0;i<=poseSamples;i++)for(let j=0;j<2;j++)poseTable[i*2+j]=sampleDrawing(i*38/poseSamples,j+1)*rad;
+function armSample(t,column){
+ const sample=t*poseSamples,i=Math.floor(sample),u=sample-i,a=i*2+column;
+ return poseTable[a]+u*(poseTable[a+2]-poseTable[a]);
+}
+const hipHeight=.54,kneeHeight=.30,ankleHeight=.08,footSpacing=.129;
+const unit=t=>Math.max(0,Math.min(1,t));
+function ease01(t){const x=unit(t);return x*x*(3-2*x)}
+function footState(seed=0){
+ return {feet:[],x:0,y:0,vx:0,vy:0,active:-1,next:seed&1,elapsed:0,
+  hold:0,atRest:true,phase:0,amount:0,shift:0,seed};
+}
+function groundUnderFoot(px,py){return Math.max(floorHeight(px,py),curbHeight(px,py))}
+function neutralFoot(px,py,heading,side){
+ const lateral=side?footSpacing:-footSpacing;
+ return {x:px-Math.sin(heading)*lateral,y:py+Math.cos(heading)*lateral,
+  yaw:heading,roll:0,lift:0,age:1};
+}
+function resetFeet(g,px,py,heading){
+ g.feet=[neutralFoot(px,py,heading,0),neutralFoot(px,py,heading,1)];
+ g.x=px;g.y=py;g.vx=g.vy=g.amount=g.shift=g.lower=0;g.active=-1;g.elapsed=0;
+ g.intent=g.lastHeading=heading;g.turnWeight=g.turnSign=0;
+ g.atRest=true;g.hold=0;g.next=g.seed&1;g.phase=g.next?0:.5;
+}
+const limit=(v,r)=>Math.max(-r,Math.min(r,v));
+// A stance leg can accommodate a little rotation. A larger change of bearing
+// waits for the next contact, so the pelvis never spins over a backwards shoe.
+function steerBody(g,h,wanted,dt){
+ let error=angleDelta(wanted,h);
+ if(Math.abs(error)>Math.PI-.07 && g.turnSign)error=Math.abs(error)*g.turnSign;
+ if(Math.abs(error)>.12)g.turnSign=Math.sign(error);
+ g.intent=h+error;
+ const support=g.active>=0?1-g.active:1-g.next;
+ const foot=g.feet[support];
+ let advance=limit(error*(1-Math.exp(-10*dt)),2.9*dt);
+ if(foot){
+  const twist=angleDelta(h,foot.yaw);
+  if(advance*twist>=0)advance=limit(advance,Math.max(0,.62-Math.abs(twist)));
+ }
+ return h+advance;
+}
+// Work in the shoes' shared frame. The projected envelopes reserve space
+// for both toe boxes. Taper that width smoothly as one foot clears the other.
+function clearSwingLane(f,other,side){
+ const mid=other.yaw+.5*angleDelta(f.yaw,other.yaw);
+ const c=Math.cos(mid),s=Math.sin(mid),half=.5*angleDelta(f.yaw,other.yaw);
+ const ch=Math.cos(half),sh=Math.sin(half);
+ const dx=f.x-other.x,dy=f.y-other.y;
+ const along=dx*c+dy*s;
+ const lateral=side*(-dx*s+dy*c+.128*sh);
+ const a=Math.abs(sh);
+ const foreExtent=2*(.177*ch+.111*a)+.012;
+ const sideExtent=2*(.111*ch+.177*a)+.012;
+ const overlap=1-ease01((Math.abs(along)-foreExtent)/.16);
+ const shift=Math.max(0,.102+(sideExtent-.102)*overlap-lateral);
+ f.x-=side*s*shift;f.y+=side*c*shift;
+}
+// The flat reference position of a planted shoe is stored in street coordinates.
+// It changes only when that shoe takes a step, including during starts, turns, and stops.
+function advanceFeet(g,px,py,heading,dt,period,cruise){
+ const dx=px-g.x,dy=py-g.y,distance=Math.hypot(dx,dy);
+ if(!g.feet.length || distance>Math.max(.40,dt*cruise*3.2)){
+  resetFeet(g,px,py,heading);return;
+ }
+ if(dt<=0)return;
+ const speed=distance/dt;
+ const gain=1-Math.exp(-11*dt),cap=Math.min(1,cruise*1.35/Math.max(.001,speed));
+ g.vx+=(dx/dt*cap-g.vx)*gain;g.vy+=(dy/dt*cap-g.vy)*gain;
+ g.amount=stepAmount(g.amount,distance,dt,cruise);
+ const walking=speed>.045 || Math.hypot(g.vx,g.vy)>.12;
+ const angularSpeed=Math.abs(angleDelta(heading,g.lastHeading))/dt;
+ g.lastHeading=heading;
+ const remaining=angleDelta(g.intent,heading);
+ const pivot=Math.max(ease01(Math.abs(remaining)/.94),ease01(angularSpeed/2.25));
+ g.turnWeight+=(pivot-g.turnWeight)*(1-Math.exp(-14*dt));
+ const turn=g.turnWeight,half=period*.5,double=half*(.15-.074*turn);
+ const stepping=walking || pivot>.07;
+ const requestedAmount=Math.max(g.amount,.52*turn);
+ g.amount+=(requestedAmount-g.amount)*(1-Math.exp(-12*dt));
+ const c=Math.cos(heading),s=Math.sin(heading);
+ for(let i=0;i<2;i++){
+  if(i===g.active)continue;
+  const f=g.feet[i];f.age+=dt;
+  const fore=(f.x-px)*c+(f.y-py)*s;
+  const heel=f.landingRoll||0;
+  const push=walking?ease01((-fore-.11)/.135):0;
+  const target=heel*(1-ease01(f.age/.115))-.32*push*g.amount;
+  f.roll+=(target-f.roll)*(1-Math.exp(-20*dt));f.lift=0;f.base=groundUnderFoot(f.x,f.y);
+ }
+ if(g.active<0){
+  g.hold-=dt;
+  if(!stepping && g.amount<.09)g.atRest=true;
+  let i=g.next;
+  const drift=j=>{
+   const f=g.feet[j],l=j?footSpacing:-footSpacing;
+   return Math.hypot(f.x-px+s*l,f.y-py-c*l)+.10*Math.abs(angleDelta(heading,f.yaw));
+  };
+  if(g.atRest && pivot>.25 && Math.abs(remaining)>.2)i=remaining>0?1:0;
+  else if(!stepping && drift(i)<.048)i=1-i;
+  if(g.hold<=0 && (stepping || drift(i)>.051)){
+   const f=g.feet[i];
+   g.active=i;g.startX=f.x;g.startY=f.y;g.startYaw=f.yaw;
+   g.startRoll=f.roll;g.startBase=groundUnderFoot(f.x,f.y);
+   // From feet together, transfer weight with a short first step before taking a full stride.
+   g.duration=stepping?(g.atRest?half*.45:half-double):.30;
+   if(stepping)g.atRest=false;
+   g.elapsed=0;g.stepStrength=stepping?Math.max(.32,g.amount):.21;
+   g.targetX=NaN;g.targetYaw=heading;
+  }
+ }
+ if(g.active>=0){
+  const i=g.active,f=g.feet[i],lateral=i?footSpacing:-footSpacing;
+  const planted=g.feet[1-i],otherSide=i?-footSpacing:footSpacing;
+  const trailing=Math.hypot(planted.x-px+s*otherSide,planted.y-py-c*otherSide);
+  const tempo=Math.max(1+1.25*turn,walking?1+1.8*ease01((trailing-.25)/.13):1);
+  const oldU=g.elapsed/g.duration;
+  let u=Math.min(1,oldU+dt*tempo/g.duration);
+  const remain=g.duration*(1-u);
+  // Re-aim a free foot early in its arc. Hold its destination through heel contact.
+  if(u<.78 || !Number.isFinite(g.targetX)){
+   const horizon=walking?(remain/tempo+half*(.49-.24*turn)):0;
+   const lookAhead=limit(remaining,.50);
+   // Open the new foot towards the exit, without asking one step to make a U-turn.
+   const landingYaw=planted.yaw+limit(angleDelta(heading+lookAhead,planted.yaw),1.02);
+   const curve=lookAhead*.48,co=Math.cos(curve),si=Math.sin(curve);
+   const lane=lateral*(1+.21*turn);
+   const tx=px-Math.sin(landingYaw)*lane+(co*g.vx-si*g.vy)*horizon;
+   const ty=py+Math.cos(landingYaw)*lane+(si*g.vx+co*g.vy)*horizon;
+   if(!Number.isFinite(g.targetX)){
+    g.targetYaw=landingYaw;g.targetX=tx;g.targetY=ty;
+   }else{
+    const dx=tx-g.targetX,dy=ty-g.targetY;
+    const gain=Math.min(1,1.25*dt/Math.max(.001,Math.hypot(dx,dy)));
+    g.targetX+=dx*gain;g.targetY+=dy*gain;
+    g.targetYaw+=limit(angleDelta(landingYaw,g.targetYaw),3.3*dt);
+   }
+  }
+  const oldX=f.x,oldY=f.y,oldYaw=f.yaw,side=i?1:-1;
+  function swingAt(t){
+   const blend=ease01(t),arc=side*.040*turn*Math.sin(Math.PI*t)**2;
+   f.yaw=g.startYaw+angleDelta(g.targetYaw,g.startYaw)*blend;
+   f.x=g.startX+(g.targetX-g.startX)*blend-Math.sin(f.yaw)*arc;
+   f.y=g.startY+(g.targetY-g.startY)*blend+Math.cos(f.yaw)*arc;
+   clearSwingLane(f,planted,side);
+  }
+  // Pace the actual curved sole path, including its extra distance around the other shoe.
+  // Heel contact, swing height and the phase of the torso all follow this same clock.
+  const budget=2.65*dt;
+  swingAt(u);
+  if(Math.hypot(f.x-oldX,f.y-oldY)>budget || Math.abs(angleDelta(f.yaw,oldYaw))>4.6*dt){
+   let lo=oldU,hi=u;
+   for(let j=0;j<6;j++){
+    const trial=(lo+hi)*.5;swingAt(trial);
+    if(Math.hypot(f.x-oldX,f.y-oldY)>budget || Math.abs(angleDelta(f.yaw,oldYaw))>4.6*dt)hi=trial;
+    else lo=trial;
+   }
+   u=lo;swingAt(u);
+  }
+  g.elapsed=u*g.duration;
+  const reach=Math.hypot(g.targetX-g.startX,g.targetY-g.startY);
+  const strength=Math.min(g.stepStrength,Math.max(.17,reach/.66));
+  const trail=-.40*strength,heel=.12*strength;
+  if(u<.20)f.roll=g.startRoll+(trail-g.startRoll)*ease01(u/.20);
+  else f.roll=trail+(heel-trail)*ease01((u-.20)/.63);
+  // Clearance is measured at the bottom of the actual sole; it stays low as the leg passes the body.
+  f.lift=(.013+.024*strength+.024*turn)*Math.sin(Math.PI*u)**2*(1.22-.44*u);
+  const landing=groundUnderFoot(f.x,f.y);
+  const elevation=landing>g.startBase?ease01(u/.42):ease01((u-.56)/.44);
+  f.base=Math.max(groundUnderFoot(f.x,f.y),g.startBase+(landing-g.startBase)*elevation);
+  g.phase=((i===0?.5:0)+(double+u*(half-double))/period)%1;
+  if(u>=1){
+   f.age=0;f.lift=0;f.landingRoll=f.roll;g.next=1-i;g.active=-1;g.hold=double;
+  }
+ }else if(stepping){
+  g.phase=((g.next===0?.5:0)+unit(1-g.hold/double)*double/period)%1;
+ }
+ // BV1454y1v7fc, contact / down / passing / up / next contact (poses 1, 4, 7, 10, 13).
+ // Side-to-side travel takes a full stride; lowering and rising repeat once per step.
+ const angle=fullTurn*g.phase;
+ const sway=-.032*Math.sin(angle)*g.amount;
+ g.shift+=(sway-g.shift)*(1-Math.exp(-32*dt));
+ // The planted sole sets the load. Let the pelvis transfer continuously through toe-off and contact.
+ let loading=0;
+ for(let i=0;i<2;i++){
+  const foot=g.feet[i],fore=(foot.x-px)*c+(foot.y-py)*s;
+  const weight=1-ease01(foot.lift/.022);
+  loading=Math.max(loading,weight*ease01((Math.abs(fore)-.135)/.155));
+ }
+ const downUp=Math.sin(2*angle+.27);
+ const drop=-(.024+.019*downUp+.004*loading)*g.amount;
+ const change=(drop-g.lower)*(1-Math.exp(-33*dt));
+ g.lower+=Math.max(-.34*dt,Math.min(.32*dt,change));
+ g.x=px;g.y=py;
+}
+// Contact profiles are generated from the soles of the two existing meshes.
+// Integrating the ankle height over roll lets a curved sole rock around its ground contact.
+const outsoleVertices=[[[[0.237,0.001],[-0.109,0.001]],[[0.237,0.001],[-0.109,0.001]]],[[[-0.072896,0.000192],[-0.076374,0.000534],[0.03816,0.00013],[0.204705,0.000235],[0.179623,0.000183]],[[-0.047562,0.000211],[-0.067601,0.00032],[-0.078501,0.001327],[0.202982,0.000144]]]];
+const rollLimit=37,rollSamples=rollLimit*2+1;
+const footwear=outsoleVertices.map(sides=>sides.map(points=>{
+ const curve=new Float32Array(rollSamples*3);
+ for(let i=0;i<rollSamples;i++){
+  const a=(i-rollLimit)*rad,c=Math.cos(a),s=Math.sin(a);
+  let low=Infinity,contact=0;
+  for(const [x,z] of points){
+   const height=x*s+(z-ankleHeight)*c;
+   if(height<low){low=height;contact=x*c-(z-ankleHeight)*s}
+  }
+  curve[3*i]=-low;curve[3*i+2]=contact;
+ }
+ for(let i=rollLimit+1;i<rollSamples;i++)curve[3*i+1]=curve[3*(i-1)+1]-.5*rad*(curve[3*i]+curve[3*(i-1)]);
+ for(let i=rollLimit-1;i>=0;i--)curve[3*i+1]=curve[3*(i+1)+1]+.5*rad*(curve[3*i]+curve[3*(i+1)]);
+ return curve;
+}));
+function writeWalkPose(data,at,g,white=false){
+ const ground=data[at+2],heading=data[at+3],c=Math.cos(heading),s=Math.sin(heading);
+ const pelvis=curbHeight(g.x,g.y)-ground+g.lower;
+ for(let i=0;i<2;i++){
+  const f=g.feet[i],o=at+7+4*i,table=footwear[white?1:0][i];
+  const t=Math.max(0,Math.min(rollSamples-1.001,f.roll/rad+rollLimit));
+  const k=Math.floor(t),u=t-k;
+  const surface=table[3*k]*(1-u)+table[3*k+3]*u;
+  const rock=table[3*k+1]*(1-u)+table[3*k+4]*u;
+  const fx=f.x+Math.cos(f.yaw)*rock,fy=f.y+Math.sin(f.yaw)*rock;
+  const dx=fx-g.x,dy=fy-g.y,fxLocal=c*dx+s*dy,fyLocal=-s*dx+c*dy;
+  const floor=groundUnderFoot(f.x,f.y)-ground;
+  const travelBase=(f.base??(floor+ground))-ground;
+  data[o]=fxLocal;data[o+1]=fyLocal;data[o+2]=travelBase+f.lift+surface;data[o+3]=f.roll;
+  data[at+17+i]=angleDelta(f.yaw,heading);
+  data[at+23+i]=floor;
+  const contact=table[3*k+2]*(1-u)+table[3*k+5]*u;
+  const pressure=ease01(Math.abs(f.roll)/.22);
+  data[at+25+i]=.055+(contact-.055)*pressure;
+  data[at+27+i]=travelBase-floor+f.lift;
+ }
+ data[at+15]=pelvis;data[at+16]=g.shift;
+ // Passive midpoint for the trouser and shin mesh. It never feeds back into the shoe or the step planner.
+ for(let i=0;i<2;i++){
+  const a=at+7+4*i,k=at+29+3*i;
+  const hipSide=i?footSpacing:-footSpacing,azimuth=.065*Math.cos(fullTurn*g.phase)*g.amount;
+  const lean=-.070*Math.sin(fullTurn*g.phase)*g.amount;
+  const hipX=-hipSide*Math.sin(azimuth),hipY=hipSide*Math.cos(azimuth)+g.shift;
+  const hipZ=hipHeight+pelvis+hipSide*Math.sin(lean);
+  const dx=data[a]-hipX,dy=data[a+1]-hipY,dz=data[a+2]-hipZ;
+  const length=Math.max(.05,Math.hypot(dx,dy,dz)),ux=dx/length,uy=dy/length,uz=dz/length;
+  const thigh=hipHeight-kneeHeight,shin=kneeHeight-ankleHeight;
+  const along=Math.min(length,(length*length+thigh*thigh-shin*shin)/(2*length));
+  const swing=ease01(g.feet[i].lift/.030);
+  const available=Math.max(0,thigh*thigh-along*along);
+  const arch=Math.min(.043+.059*swing,available/Math.sqrt(available+.00016));
+  // Follow the ankle's bearing gradually through the shin and thigh.
+  const bendYaw=azimuth+.52*angleDelta(data[at+17+i],azimuth);
+  const bx=Math.cos(bendYaw),by=Math.sin(bendYaw),dot=ux*bx+uy*by;
+  const projection=arch/Math.max(.12,Math.sqrt(Math.max(0,1-dot*dot)));
+  data[k]=hipX+along*ux+(bx-ux*dot)*projection;
+  data[k+1]=hipY+along*uy+(by-uy*dot)*projection;
+  data[k+2]=hipZ+along*uz-uz*dot*projection;
+ }
+
+ for(let i=0;i<2;i++){
+  const t=(g.phase+i*.5)%1;
+  data[at+19+2*i]=armSample(t,0)*g.amount;
+  data[at+20+2*i]=armSample(t,1)*g.amount;
+ }
+}
+let trafficClock=0;
+function senseWalkers(){
+ for(let i=0;i<routes.length;i++){
+  const r=routes[i],p=people[i],seg=r.segments[r.k],ux=seg.dx/seg.len,uy=seg.dy/seg.len;
+  r.pace=1;
+  if(r.wait>0)continue;
+  let needsRoom=false,playerPass=null;
+  for(let j=-1;j<people.length;j++){
+   if(j===i)continue;
+   const dx=(j<0?x:people[j][0])-p[0],dy=(j<0?y:people[j][1])-p[1];
+   if(Math.abs(dx)>2||Math.abs(dy)>2)continue;
+   const ahead=dx*ux+dy*uy,side=dx*uy-dy*ux;
+   if(j<0){
+    // Measure clearance from the route as well as the walker's displaced position.
+    const baseSide=side+r.lateral;
+    if(ahead>-.68&&ahead<1.85&&Math.min(Math.abs(side),Math.abs(baseSide))<.78){
+     playerPass=Math.max(-1.48,Math.min(1.48,baseSide+(side>.012?-.82:.82)));
+     if(ahead>.02&&Math.abs(side)<.62)r.pace=Math.min(r.pace,Math.max(.15,(ahead-.26)/1.1));
+    }
+    continue;
+   }
+   if(ahead<.03||ahead>1.75||Math.abs(side)>.58)continue;
+   const other=routes[j],otherSeg=other.segments[other.k];
+   const alignment=(ux*otherSeg.dx+uy*otherSeg.dy)/otherSeg.len;
+   if(alignment<-.45||other.wait>0)needsRoom=true;
+   if(alignment>.55||alignment<-.45||other.wait>0||j<i){
+    r.pace=Math.min(r.pace,Math.max(.23,(ahead-.28)/1.2));
+   }
+  }
+  if(needsRoom)r.passHold=.85;
+  // Use each traveler's right-hand side on a head-on approach. Keep doors clear.
+  const door=Math.abs(p[0]+13.125)<2.5&&p[1]>-28 || Math.abs(p[0]-15.5)<2.5&&p[1]>5;
+  r.pass=door?0:(playerPass??(r.passHold>0?.61:0));
+ }
+}
+function updateWalkers(dt){
+ if(dt>0&&(trafficClock-=dt)<=0){senseWalkers();trafficClock=.10}
+ for(let i=0;i<routes.length;i++){
+  const r=routes[i],person=people[i],current=r.segments[r.k];
+  r.passHold=Math.max(0,r.passHold-dt);
+  const stopped=r.wait>0;
+  // Look into the next segment on approach. At a hairpin the feet finish
+   // their turn before the route starts pulling the hips in the opposite direction.
+   let aim=current.heading;
+   if(current.len-r.dist<.18 && !current.pause){
+    const next=r.segments[(r.k+1)%r.segments.length];
+    aim+=.5*ease01(1-(current.len-r.dist)/.18)*angleDelta(next.heading,aim);
+   }
+   const headingError=Math.abs(angleDelta(aim,person[3]));
+   const bendSpeed=1-ease01((headingError-.38)/1.62);
+   const goal=stopped?0:Math.min(r.speed*r.pace*bendSpeed,Math.sqrt(current.endSpeed**2+2*1.4*Math.max(0,current.len-r.dist)));
+  r.velocity+=Math.max(-1.7*dt,Math.min(1.12*dt,goal-r.velocity));
+  r.wait=Math.max(0,r.wait-dt);
+  let travel=stopped?0:r.velocity*dt,k=r.k,dist=r.dist,arrived=null;
+  while(travel>0){
+   const seg=r.segments[k],remaining=seg.len-dist;
+   if(travel<remaining){dist+=travel;break}
+   travel-=remaining;k=(k+1)%r.segments.length;dist=0;
+   if(seg.pause){arrived=seg;break}
+  }
+  const seg=r.segments[k],t=dist/seg.len,bx=seg.a[0]+seg.dx*t,by=seg.a[1]+seg.dy*t;
+  // Keep the passing offset in street coordinates. Rotating an old scalar
+  // offset by a sharp new segment tangent would throw the walker across the lane.
+  const pass=r.wait>0||arrived?0:r.pass;
+  const normalX=seg.dy/seg.len,normalY=-seg.dx/seg.len;
+  const changeX=normalX*pass-r.offsetX,changeY=normalY*pass-r.offsetY;
+  const gain=Math.min(1-Math.exp(-3.8*dt),.64*dt/Math.max(.001,Math.hypot(changeX,changeY)));
+  let offsetX=r.offsetX+gain*changeX,offsetY=r.offsetY+gain*changeY;
+  let px=bx+offsetX,py=by+offsetY;
+  if((Math.abs(offsetX)+Math.abs(offsetY)>.001)&&!streetClear(px,py)){
+   // Stay on the last clear point while the path and offset converge at a doorway.
+   const dx=bx-person[0],dy=by-person[1],step=Math.min(1,r.speed*dt/Math.max(.001,Math.hypot(dx,dy)));
+   px=person[0]+dx*step;py=person[1]+dy*step;
+   if(!streetClear(px,py)){px=person[0];py=person[1]}
+   offsetX=px-bx;offsetY=py-by;
+  }
+  const oldX=person[0],oldY=person[1];
+  const fromPlayer=(person[0]-x)**2+(person[1]-y)**2,toPlayer=(px-x)**2+(py-y)**2;
+  if(dt&&toPlayer<.51**2&&toPlayer<fromPlayer){
+   r.velocity=0;
+   // A blocked walker can still take a lateral step to get around the player.
+   const ax=oldX+offsetX-r.offsetX,ay=oldY+offsetY-r.offsetY;
+   if(streetClear(ax,ay)&&(ax-x)**2+(ay-y)**2>fromPlayer){person[0]=ax;person[1]=ay;r.offsetX=offsetX;r.offsetY=offsetY}
+  }else{
+   r.k=k;r.dist=dist;r.offsetX=offsetX;r.offsetY=offsetY;
+   if(arrived){r.wait=arrived.pause+(i%3)*.45;r.velocity=0;r.look=arrived.look??Math.PI/2}
+   person[0]=px;person[1]=py;
+  }
+  person[2]=floorHeight(person[0],person[1]);
+  r.lateral=r.offsetX*normalX+r.offsetY*normalY;
+  const routeAim=current===r.segments[r.k]?aim:r.segments[r.k].heading;
+  const dx=person[0]-oldX,dy=person[1]-oldY;
+  const travelAim=routeAim+.77*angleDelta(Math.atan2(dy,dx),routeAim);
+  const target=r.wait>0?r.look:(Math.hypot(dx,dy)>.13*dt?travelAim:routeAim);
+   person[3]=dt?steerBody(r.feet,person[3],target,dt):seg.heading;
+   advanceFeet(r.feet,person[0],person[1],person[3],dt,r.period,r.speed);
+  r.phase=fullTurn*r.feet.phase;r.stride=r.feet.amount;
+ }
+}
+function cameraPosition(){
+ const aimHeight=1.60;
+ const ground=floorHeight(x,y),c=Math.cos(pitch),sn=Math.sin(pitch),h=Math.sin(yaw),v=Math.cos(yaw);
+ const ideal=sn>0?Math.min(zoomReach,(aimHeight-.22)/sn):zoomReach;
+ let clear=0;
+ for(let i=1;i<=32;i++){
+  const t=ideal*i/32,px=x-t*c*h,py=y-t*c*v;
+  if(cameraBlocked(px,py))break;
+  clear=t;
+ }
+ const reach=followReach=Math.min(followReach,clear);
+ return [x-reach*c*h,y-reach*c*v,ground+aimHeight-reach*sn];
+}
+const reset=()=>{endLookPreview();zoomReach=followReach=defaultReach;x=arrival.x;y=arrival.y;yaw=wantedYaw=arrival.yaw;pitch=wantedPitch=arrival.pitch;facing=Math.PI/2-yaw;playerStride=0;resetFeet(playerWalk,x,y,facing);stopControls()};document.querySelector('#reset').onclick=reset;
+document.querySelector('#hint').textContent=matchMedia('(pointer:coarse),(max-width:720px)').matches?'推摇杆行走 · 拖动环顾 · 双指缩放':'W A S D 行走 · 拖动画面或按 ← → 转身';
+const treeBases=[[-3.3, -47], [-3.3, -22], [-3.3, -8], [-3.3, 18], [3.4, -47], [3.4, -22], [3.4, -8], [3.4, 18]];const roomFloors=[[-24.3,7.34,-15.76,20.32],[-21.85,5.12,-20.45,7.47],[-6.8,10.04,-5.5,11.33],[-14.58,7.34,-6.69,18.12],[-11.54,5.12,-9.62,7.47],[6.53,7.11,24.45,16.24],[14.48,4.89,16.52,7.24],[-24.31,-50.51,-6.55,-40.23],[-14.4,-40.36,-12.54,-38.01]], furniture=[[-23.88,7.17,-22.9,9.07],[-19.32,7.17,-18.34,9.07],[-23.88,9.97,-22.9,11.87],[-19.32,9.97,-18.34,11.87],[-23.88,12.87,-22.9,14.77],[-19.32,12.87,-18.34,14.77],[-23.88,15.77,-22.9,17.67],[-19.32,15.77,-18.34,17.67],[-23.88,18.52,-22.9,20.42],[-19.32,18.52,-18.34,20.42],[-22.33,19.86,-19.13,20.36],[-14.18,7.47,-13.14,9.37],[-14.18,10.32,-13.14,12.22],[-14.18,13.52,-13.14,15.42],[-8.47,7.47,-7.43,9.37],[-8.47,10.32,-7.43,12.22],[-8.47,13.52,-7.43,15.42],[-13.04,16.59,-7.64,17.39],[7.74,7.64,8.86,9.54],[7.74,10.64,8.86,12.54],[7.74,13.34,8.86,15.24],[11.44,7.64,12.56,9.54],[11.44,10.64,12.56,12.54],[11.44,13.34,12.56,15.24],[18.69,7.64,19.81,9.54],[18.69,10.64,19.81,12.54],[18.69,13.34,19.81,15.24],[22.14,7.64,23.26,9.54],[22.14,10.64,23.26,12.54],[22.14,13.34,23.26,15.24],[13.5,15.04,18.7,15.84],[-10.27,-42.68,-8.07,-41.84],[-10.27,-47.18,-8.07,-46.34],[-20.67,-42.68,-18.47,-41.84],[-20.67,-47.18,-18.47,-46.34],[-18.59,-37.96,-16.03,-37.41],[-21.67,-37.74,-18.33,-36.76],[-11.6,-38.57,-6.32,-38.21],[-24.72,-38.57,-22.17,-38.21]];
+const shopEntrances=[[-13.125,-27]];function containsXY(a,b,r,pad=0){return a>r[0]-pad&&a<r[2]+pad&&b>r[1]-pad&&b<r[3]+pad}
+function shopFloor(x,y){return roomFloors.some(r=>containsXY(x,y,r))||shopEntrances.some(([c,f])=>((Math.abs(x-c)<1.19 && y>f-.5 && y<f+.6)||(Math.abs(x-c)<2.16 && y>=f+.45 && y<f+5.05)))}
+updateWalkers(0);
+function canWalk(a,b){
+ if(!streetClear(a,b))return false;
+ return people.every(([px,py])=>{
+  const next=(px-a)**2+(py-b)**2;
+  return next>=.46**2||next>(px-x)**2+(py-y)**2;
+ });
+}
+const controls=['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'];
+const pad=document.querySelector('#pad');
+let stickPointer=null,stickSide=0,stickForward=0,travelBasis=null;
+function releaseStick(){
+ const pointer=stickPointer;
+ stickPointer=null;stickSide=stickForward=0;
+ pad.style.removeProperty('--stick-x');pad.style.removeProperty('--stick-y');
+ if(pointer!==null&&pad.hasPointerCapture(pointer))pad.releasePointerCapture(pointer);
+}
+function stopControls(){keys.clear();releaseStick();travelBasis=null;playerSpeed=0}
+function readStick(e){
+ const bounds=pad.getBoundingClientRect(),r=bounds.width/2-15;
+ const sx=(e.clientX-bounds.left-bounds.width/2)/r,sy=(bounds.top+bounds.height/2-e.clientY)/r;
+ const len=Math.hypot(sx,sy),clamped=Math.min(1,len),gain=Math.max(0,(clamped-.13)/.87);
+ stickSide=len?sx*gain/len:0;stickForward=len?sy*gain/len:0;
+ pad.style.setProperty('--stick-x',(len?sx*clamped/len*32:0)+'px');
+ pad.style.setProperty('--stick-y',(len?-sy*clamped/len*32:0)+'px');
+}
+pad.onpointerdown=e=>{
+ if(stickPointer!==null||panel.open||e.button!==0)return;
+ e.preventDefault();stickPointer=e.pointerId;pad.setPointerCapture(e.pointerId);readStick(e);
+};
+pad.onpointermove=e=>{if(e.pointerId===stickPointer)readStick(e)};
+pad.onpointerup=pad.onpointercancel=pad.onlostpointercapture=e=>{if(e.pointerId===stickPointer)releaseStick()};
+for(const button of pad.querySelectorAll('button')){
+ button.onkeydown=e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();keys.add(button.dataset.key)}};
+ button.onkeyup=button.onblur=()=>keys.delete(button.dataset.key);
+}
+onkeydown=e=>{if(!panel.open&&controls.includes(e.code)){keys.add(e.code);e.preventDefault()}};
+onkeyup=e=>keys.delete(e.code);
+window.addEventListener('blur',stopControls);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopControls()});
+function steer(delta){wantedYaw+=delta;if(travelBasis!==null)travelBasis+=delta}
+const touches=new Map();
+let pinch=null;
+function touchDistance(){
+ const [a,b]=touches.values();
+ return Math.hypot(a.x-b.x,a.y-b.y);
+}
+function rebaseGesture(){
+ pinch=touches.size===2?{gap:Math.max(1,touchDistance()),reach:zoomReach}:null;
+}
+view.onpointerdown=e=>{
+ if(e.pointerType==='mouse'&&e.button!==0)return;
+ view.focus();view.setPointerCapture(e.pointerId);
+ touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ rebaseGesture();
+};
+view.onpointermove=e=>{
+ const previous=touches.get(e.pointerId);
+ if(!previous)return;
+ touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ if(pinch){
+  zoomReach=Math.max(minReach,Math.min(maxReach,pinch.reach*pinch.gap/Math.max(1,touchDistance())));
+ }else if(touches.size===1){
+  steer((e.clientX-previous.x)*.004);
+  wantedPitch=Math.max(-.75,Math.min(.65,wantedPitch-(e.clientY-previous.y)*.003));
+ }
+};
+function endTouch(e){if(touches.delete(e.pointerId))rebaseGesture()}
+view.onpointerup=endTouch;view.onpointercancel=endTouch;view.onlostpointercapture=endTouch;
+window.addEventListener('blur',()=>{touches.clear();pinch=null});
+function move(dt){
+ steer((Number(keys.has('ArrowRight'))-Number(keys.has('ArrowLeft')))*1.75*dt);
+ const ease=1-Math.exp(-14*dt);
+ yaw+=angleDelta(wantedYaw,yaw)*ease;pitch+=(wantedPitch-pitch)*ease;
+ const forward=stickForward+Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
+ const side=stickSide+Number(keys.has('KeyD'))-Number(keys.has('KeyA'));
+ const length=Math.hypot(forward,side);
+ if(length<.015){
+  travelBasis=null;playerSpeed=0;
+  facing=steerBody(playerWalk,facing,preview?.bodyHeading??facing,dt);
+  return;
+ }
+ if(travelBasis===null)travelBasis=yaw;
+ const sin=Math.sin(travelBasis),cos=Math.cos(travelBasis);
+ const aim=Math.atan2(forward*cos-side*sin,forward*sin+side*cos);
+ facing=steerBody(playerWalk,facing,aim,dt);
+ const bend=Math.abs(angleDelta(aim,facing));
+ const speed=playerWalkSpeed*Math.min(1,length)*(1-ease01((bend-.25)/1.68));
+ playerSpeed+=limit(speed-playerSpeed,(speed<playerSpeed?3.5:2.8)*dt);
+ const direction=facing+limit(angleDelta(aim,facing),.16);
+ const dx=playerSpeed*dt*Math.cos(direction),dy=playerSpeed*dt*Math.sin(direction);
+ const ox=x,oy=y;
+ if(canWalk(x+dx,y))x+=dx;
+ if(canWalk(x,y+dy))y+=dy;
+ if(Math.hypot(x-ox,y-oy)>.00001){
+  const direction=Math.atan2(x-ox,y-oy);
+  wantedYaw+=angleDelta(direction,wantedYaw)*(1-Math.exp(-4.5*dt));
+ }
+}
+function updatePlayer(dt){
+ const ox=x,oy=y;
+ move(dt);
+ advancePreview(dt,Math.hypot(x-ox,y-oy)>.00001);
+ advanceFeet(playerWalk,x,y,facing,dt,referencePeriod,playerWalkSpeed);
+ playerStride=playerWalk.amount;playerPhase=fullTurn*playerWalk.phase;
+}
+function drawMap(){ctx.clearRect(0,0,200,200);ctx.save();ctx.translate(100,64);ctx.scale(2.46,-2.46);ctx.fillStyle='#6c825d';ctx.fillRect(-25,21.5,50,1);ctx.fillStyle='#b5a48c';for(const [l,s,r,n] of blocks)ctx.fillRect(l,Math.max(s,-50),r-l,Math.min(n,21)-Math.max(s,-50));ctx.fillStyle='#ffcf70';for(const [,a,b] of spots){ctx.beginPath();ctx.arc(a,b,1.75,0,Math.PI*2);ctx.fill()}ctx.translate(x,y);ctx.rotate(-yaw);ctx.fillStyle='#efad3980';ctx.beginPath();ctx.moveTo(0,0);ctx.arc(0,0,16,.8,2.35);ctx.fill();ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(0,0,2.8,0,7);ctx.fill();ctx.restore()}
+const sceneAssets={"mesh":"shamian-assets/geometry-c2eddd27e324.bin","street":"shamian-assets/street-b17213aa3a84.webp","streetMobile":"shamian-assets/streetMobile-8fc5bf62a07f.webp","gallery":"shamian-assets/gallery-c6eea5c3e352.webp","galleryMobile":"shamian-assets/galleryMobile-e587eef80969.webp","figure":"shamian-assets/figure-d197f7bc583f.webp","face":"shamian-assets/face-d8014993e729.bin"};
+const meshLayout={"streetV":[0,131200,15918,24],"streetI":[131200,643,15918,2],"facadeV":[131843,383841,101107,24],"facadeI":[515684,63575,174192,4],"placedV":[579259,442114,96642,24],"placedI":[1021373,61037,158700,4],"body":[1082410,163260,14941,28],"weights":[1245670,3305,14941,2],"indices":[1248975,39191,59589,2],"distantIndices":[1288166,11772,9591,2],"whiteIndices":[1299938,26618,14400,2]};
+const worldBounds={"street":[[0,918,0.0,0.0,44.5,100.008,100.008,47.62],[918,936,-13.8863,-39.3091,4.38,11.1467,12.4571,4.5],[1854,939,-1.4995,-47.487,5.1312,2.9723,4.2792,5.2456],[2793,936,-17.3375,-23.7,4.4455,7.8205,3.308,4.4345],[3729,939,-4.6669,-23.4945,4.4055,5.9711,3.5135,4.5355],[4668,936,3.4307,-50.875,5.2802,3.2366,7.133,5.3964],[5604,939,15.1735,-50.95,5.0096,9.9845,7.208,4.9696],[6543,936,12.7067,-43.675,5.3386,12.4513,4.833,5.4586],[7479,939,12.6381,-29.679,4.6593,12.3699,9.349,4.7739],[8418,936,-15.3058,-14.4,4.5854,9.8522,8.408,4.5744],[9354,939,-4.2709,-14.4,4.5412,2.2705,8.408,4.6612],[10293,936,-13.6792,-1.2,4.5267,11.3538,9.008,4.6302],[11229,939,-3.994,14.6938,4.7695,2.0835,6.9118,4.8895],[12168,936,1.3076,-14.9281,4.5305,4.6988,6.567,4.6505],[13104,939,1.2091,-7.572,4.2314,4.8684,2.4723,4.3482],[14043,936,7.8527,6.0971,5.0158,11.2553,12.5169,5.1358],[14979,939,1.2296,19.826,4.986,4.7563,2.6661,5.106]],"facade":[[0,612,0.0975,0.09,5.635,24.9255,26.798,5.615],[612,1356,6.05,-24.0428,2.845,0.058,1.683,2.585],[1968,1356,6.05,-20.7228,2.83,0.058,1.683,2.57],[3324,1356,6.05,-24.0428,5.975,0.058,1.683,2.685],[4680,1356,6.05,-21.2928,5.975,0.058,1.113,2.685],[6036,1356,6.05,-17.4028,2.845,0.058,1.683,2.585],[7392,1356,6.05,-14.0828,2.83,0.058,1.683,2.57],[8748,1356,6.05,-17.4028,5.975,0.058,1.683,2.685],[10104,1356,6.05,-14.0828,5.975,0.058,1.683,2.685],[11460,1356,-22.1745,6.09,2.9563,1.5423,0.048,0.32],[12816,1356,-22.1705,6.09,4.5108,1.5462,0.048,1.6054],[14172,1356,-20.4057,6.121,3.0425,0.2662,0.017,0.2355],[15528,1356,-13.1591,6.0385,4.64,7.0071,0.0815,4.62],[16884,1356,6.05,-10.7628,2.845,0.058,1.683,2.585],[18240,1356,6.05,-10.7628,5.975,0.058,1.683,2.685],[19596,1356,6.05,-8.0128,4.46,0.058,1.113,4.2],[20952,1356,-0.2613,-1.005,4.795,6.5068,7.123,4.775],[22308,1356,-23.312,6.405,1.705,1.7809,0.363,1.685],[23664,1356,-20.9363,6.3825,2.7097,0.6803,0.3405,0.5667],[25020,1356,-23.6063,6.3825,4.655,1.4867,0.3405,1.635],[26376,1356,-21.4263,6.3825,4.6234,1.2543,0.3405,1.6365],[27732,1356,-19.975,6.3825,1.64,4.183,0.3405,1.62],[29088,1356,-19.975,6.29,3.0234,5.058,0.248,0.3666],[30444,1356,-19.975,6.311,3.09,5.058,0.207,0.2],[31800,1356,-19.975,6.3825,4.7891,5.063,0.3405,1.7809],[33156,1356,-17.0674,6.3825,1.785,1.7205,0.3405,1.765],[34512,1356,-13.8776,6.3825,1.784,2.0773,0.3405,1.764],[35868,1356,-17.0619,6.3825,4.64,1.7149,0.3405,1.62],[37224,1356,-13.8776,6.4925,6.155,2.0773,0.2305,3.135],[38580,1356,-10.6,6.3825,1.785,4.713,0.3405,1.765],[39936,1356,-7.3684,6.34,1.784,1.5413,0.383,1.764],[41292,1356,-10.6,6.365,6.375,4.718,0.183,3.195],[42648,1359,-7.3684,6.2525,6.235,1.5413,0.2955,3.055],[44007,1356,6.2,-22.8889,4.5,0.208,3.8191,4.48],[45363,1356,6.1875,-15.7428,4.5,0.1955,3.343,4.48],[46719,1356,7.835,-9.6728,4.5,1.843,2.773,4.48],[48075,1356,16.8048,-7.906,4.37,7.6732,0.112,4.23],[49431,1356,8.6751,-7.145,4.375,2.6012,0.873,4.135],[50787,1356,13.6854,-7.145,4.335,3.3634,0.873,4.095],[52143,1356,17.4,-7.153,4.335,3.378,0.8651,4.095],[53499,1356,22.4268,-7.2079,4.66,2.5963,0.9201,4.42],[54855,1356,8.15,-6.7239,2.2365,2.248,0.4519,2.2165],[56211,1356,12.3081,-7.145,2.0525,1.9861,0.873,2.0325],[57567,1356,8.15,-6.7239,5.955,2.268,0.4519,3.025],[58923,1356,12.2999,-7.145,6.09,1.9943,0.873,2.85],[60279,1356,17.4,-7.145,4.26,3.378,0.873,4.24],[61635,1356,17.4,-7.145,6.09,3.378,0.873,2.85],[62991,1356,22.95,-7.145,4.26,2.248,0.873,4.24],[64347,1356,22.9321,-7.145,6.09,2.2858,0.873,2.85],[65703,1356,7.1865,-6.0107,2.035,1.2845,0.9073,2.015],[67059,1356,9.7178,-6.0107,2.035,1.2957,0.9073,2.015],[68415,1356,8.5416,-6.4564,5.715,2.4719,0.2444,2.785],[69771,1356,8.4478,-6.605,7.585,2.5657,0.453,1.745],[71127,1356,11.9923,-5.8972,2.0565,1.4246,0.7937,2.0285],[72483,1356,14.3319,-6.0107,2.035,1.2426,0.9073,2.015],[73839,1356,13.1708,-6.4714,5.87,2.4036,0.2194,2.63],[75195,1356,13.1708,-6.57,7.46,2.4036,0.418,1.48],[76551,1356,16.67,-6.0107,2.0525,1.128,0.9073,2.0325],[77907,1356,19.1077,-6.0107,2.039,1.4246,0.9073,2.011],[79263,1356,17.9374,-6.4714,5.87,2.3954,0.2194,2.63],[80619,1356,17.9374,-6.57,7.46,2.3954,0.418,1.48],[81975,1356,21.4892,-6.0107,2.035,1.1889,0.9073,2.015],[83331,1356,23.9135,-6.0107,2.035,1.2845,0.9073,2.015],[84687,1356,22.6992,-6.4714,5.87,2.3989,0.2194,2.63],[86043,1359,22.7591,-6.605,7.655,2.4588,0.453,1.675],[87402,1356,-23.3822,6.58,1.64,1.6858,0.318,1.62],[88758,1356,-23.4018,7.22,3.2734,1.6912,0.938,0.6166],[90114,1356,-23.8387,7.17,4.795,1.2542,0.988,1.775],[91470,1356,-22.4701,7.135,4.73,0.7738,0.873,1.71],[92826,1356,-19.975,7.21,1.64,5.058,0.948,1.62],[94182,1356,-19.975,7.22,3.3446,5.058,0.938,0.5454],[95538,1356,-20.9938,7.135,4.73,1.1968,0.873,1.71],[96894,1356,-19.975,7.17,4.795,5.063,0.988,1.775],[98250,1356,-17.0307,6.58,1.64,1.5644,0.318,1.62],[99606,1356,-16.9654,7.145,3.3446,1.6184,0.863,0.5454],[100962,1356,-14.0329,6.58,1.64,1.5913,0.318,1.62],[102318,1356,-13.9425,7.21,3.2878,1.6522,0.948,0.6022],[103674,1356,-16.9299,7.135,4.64,1.6635,0.873,1.62],[105030,1356,-16.946,7.095,7.1189,1.649,0.913,2.2911],[106386,1356,-13.8357,7.135,4.64,1.5454,0.873,1.62],[107742,1356,-13.8666,7.17,7.3943,1.5764,0.988,2.1757],[109098,1356,-10.9405,6.58,1.64,1.7001,0.318,1.62],[110454,1356,-10.6,7.21,3.1486,4.713,0.948,0.6115],[111810,1356,-7.8458,6.58,1.89,1.5289,0.318,1.87],[113166,1356,-7.8583,8.9949,1.89,1.5413,2.7129,1.87],[114522,1356,-6.2744,7.4054,1.64,0.4224,1.1435,1.62],[115878,1356,-6.2975,7.6247,3.2071,0.4705,1.3427,0.553],[117234,1356,-6.45,9.293,1.64,0.318,0.8928,1.62],[118590,1356,-6.34,9.5779,3.0454,0.428,1.1664,0.7146],[119946,1356,-10.9557,7.145,4.555,1.6519,0.863,1.455],[121302,1356,-7.9689,8.9949,4.555,1.6519,2.7129,1.455],[122658,1356,-6.7216,7.6371,4.58,0.8496,1.3301,1.38],[124014,1356,-6.46,9.2842,4.53,0.283,1.4122,1.43],[125370,1356,-10.6,8.4652,6.12,4.713,2.1832,3.07],[126726,1356,-10.6,8.65,8.675,4.718,2.468,2.575],[128082,1356,-7.3684,7.5746,7.645,1.5413,1.3926,1.925],[129438,1359,-7.4392,9.2102,7.49,1.2872,1.4382,1.77],[130797,1356,-19.975,16.96,5.58,4.853,9.718,2.53],[132153,1356,-12.6825,16.96,7.15,6.5905,9.718,4.1],[133509,1356,-7.936,13.9148,5.3845,0.242,4.3796,5.2845],[134865,1356,-7.936,21.6023,5.3845,0.242,4.6767,5.2845],[136221,1356,-7.1475,14.0962,2.119,0.5705,4.4424,2.099],[137577,1356,-7.2225,14.0805,6.23,0.4955,4.4266,3.03],[138933,1356,-7.12,22.6698,2.82,0.908,4.2732,2.8],[140289,1356,-7.12,22.6698,6.23,0.908,4.2732,3.03],[141645,1356,-6.46,12.3111,1.89,0.308,2.9498,1.87],[143001,1356,-6.46,16.7963,1.89,0.308,2.0964,1.87],[144357,1356,-6.46,12.3011,6.29,0.308,2.9398,2.97],[145713,1356,-6.46,16.8192,6.285,0.308,2.1193,2.975],[147069,1356,-6.46,20.8214,1.89,0.308,2.7173,1.87],[148425,1356,-6.46,25.1077,1.89,0.308,1.8353,1.87],[149781,1356,-6.46,21.0439,6.29,0.308,2.9398,2.97],[151137,1356,-6.46,25.1929,6.44,0.308,1.7501,3.13],[152493,1356,-6.275,10.9557,1.784,0.363,1.5943,1.764],[153849,1356,-6.275,13.6108,2.41,0.363,1.3351,1.01],[155205,1356,-6.275,16.205,1.784,0.363,1.5051,1.764],[156561,1356,-6.385,17.8046,1.784,0.253,0.919,1.764],[157917,1356,-6.335,12.0786,3.5625,0.158,2.7173,0.4275],[159273,1356,-6.3225,12.0786,6.44,0.1705,2.7173,2.82],[160629,1356,-6.335,16.5871,3.5625,0.158,2.1149,0.4275],[161985,1356,-6.3225,16.5752,6.44,0.1705,2.1128,2.82],[163341,1356,-6.275,19.4513,2.475,0.363,1.3471,1.075],[164697,1356,-6.275,22.0336,1.784,0.363,1.5052,1.764],[166053,1356,-6.385,23.6333,1.784,0.253,0.919,1.764],[167409,1356,-6.275,25.4379,1.784,0.363,1.5051,1.764],[168765,1356,-6.3212,20.7038,3.585,0.1442,2.0468,0.405],[170121,1356,-6.3225,20.8214,6.44,0.1705,2.7173,2.82],[171477,1356,-6.3212,24.8012,3.585,0.1442,2.0968,0.405],[172833,1359,-6.41,24.8237,6.515,0.358,2.1193,2.895]],"placed":[[0,990,0.03,-21.896,5.0075,25.008,29.142,5.0375],[990,990,0.15,16.26,3.555,24.888,10.468,3.585],[1980,1224,-22.1862,-45.095,4.985,2.5618,5.943,5.015],[3204,1224,-17.7087,-48.6625,1.735,2.9643,2.3055,1.705],[4428,1224,-21.6075,-45.06,4.84,3.1405,5.908,4.81],[5652,1224,-17.7087,-45.06,4.84,2.9643,5.908,4.81],[6876,1224,-22.2313,-39.566,3.8925,2.7493,0.824,3.9975],[8100,1224,-22.23,-39.5,7.6436,2.748,0.758,2.4014],[9324,1224,-19.69,-39.55,3.31,5.058,0.708,3.28],[10548,1227,-17.4,-39.55,7.6077,2.698,0.708,2.1423],[11775,1224,-23.54,-38.675,2.165,1.378,0.453,2.135],[12999,1224,-20.5075,-38.3465,2.165,2.4055,0.7945,2.135],[14223,1224,-22.4625,-39.0175,6.52,2.4555,0.1755,3.32],[15447,1224,-19.5994,-39.0175,6.52,1.5619,0.1755,3.32],[16671,1224,-16.9875,-38.34,1.85,1.7055,0.788,1.82],[17895,1224,-17.1461,-37.6634,2.7443,0.9663,0.1216,0.4476],[19119,1224,-17.1275,-38.3725,3.6171,2.4255,0.8205,0.6829],[20343,1227,-17.0778,-39.0175,6.52,2.4752,0.1755,3.32],[21570,1224,-12.62,-44.985,5.475,2.178,5.983,5.445],[22794,1224,-12.9492,-39.605,5.505,2.4138,0.908,5.475],[24018,1224,-13.0325,-39.135,3.385,2.3305,0.293,3.345],[25242,1224,-13.0117,-39.135,8.055,2.3513,0.293,1.695],[26466,1224,-12.6962,-38.7275,3.3194,2.1118,0.5055,3.3033],[27690,1224,-12.97,-38.3375,5.16,2.393,0.8954,1.96],[28914,1224,-13.3959,-38.3122,8.21,1.9671,0.7775,1.63],[30138,1227,-11.1161,-38.3893,8.065,0.6155,0.8437,1.705],[31365,1224,-8.6875,-44.985,5.475,2.5455,5.983,5.445],[32589,1224,-9.21,-41.2031,4.89,3.098,1.4598,4.86],[33813,1224,-9.21,-39.2265,3.4001,3.098,1.2865,3.3701],[35037,1224,-8.59,-38.977,9.1325,2.588,1.536,2.7174],[36261,1224,-7.3175,-44.905,4.9225,1.3255,6.063,5.0275],[37485,1224,-6.9885,-38.825,4.9,0.9965,0.603,4.87],[38709,1224,-6.12,-44.8425,5.445,0.293,6.1955,5.475],[39933,1227,9.2837,-44.8325,5.4375,15.6968,6.1355,5.5425],[41160,1224,-20.0186,-37.3231,1.85,1.5666,0.4211,1.82],[42384,1224,-20.0186,-37.3231,2.8948,1.5666,0.4211,0.7752],[43608,1224,-18.4871,-37.4795,2.2573,0.806,0.1466,0.8637],[44832,1224,-13.8947,-37.3688,4.6853,4.3934,0.3849,2.9376],[46056,1224,-15.4951,-37.0393,3.6809,6.09,0.1863,3.6509],[47280,1224,-8.0075,-16.5,3.8925,16.973,22.723,3.9975],[48504,1224,-2.912,5.85,3.54,10.336,0.388,3.51],[49728,1227,7.9,5.8075,3.285,1.368,0.3255,3.255],[50955,1224,-23.2973,7.8685,0.5407,1.4628,1.7545,0.6457],[52179,1224,-23.0006,7.866,3.895,1.9799,1.752,3.995],[53403,1224,-20.03,7.4972,1.62,4.708,1.2352,1.65],[54627,1224,-16.4935,7.64,1.66,2.7345,1.378,1.625],[55851,1224,-13.66,7.555,0.6107,0.428,1.293,0.5757],[57075,1224,-10.635,7.535,1.615,4.383,1.313,1.645],[58299,1224,0.1925,7.8875,3.3625,8.1155,1.9405,3.3275],[59523,1227,8.3,8.1639,0.6107,0.468,0.4891,0.5757],[60750,1224,16.8913,-16.5,3.8925,8.0892,22.723,3.9975],[61974,1224,15.23,5.5519,2.445,6.428,0.2261,2.435],[63198,1224,11.48,5.7275,3.245,5.388,0.1705,3.225],[64422,1224,20.709,5.66,3.245,4.179,0.238,3.225],[65646,1224,10.6661,5.85,3.33,1.8019,0.183,3.21],[66870,1224,14.512,5.85,3.33,2.356,0.183,3.21],[68094,1224,18.875,5.85,3.33,2.168,0.183,3.21],[69318,1227,22.6,5.85,3.285,1.943,0.183,3.255],[70545,1224,10.17,7.1475,0.6082,4.078,1.5055,0.5782],[71769,1224,10.17,7.14,3.285,4.078,1.498,3.255],[72993,1224,14.4886,7.1394,3.285,2.3794,1.4974,3.255],[74217,1224,17.2814,7.12,3.285,1.8594,1.478,3.255],[75441,1224,20.82,7.1475,0.6082,4.068,1.5055,0.5782],[76665,1224,23.157,7.1475,0.5407,1.731,1.5055,0.6457],[77889,1224,20.82,7.1475,1.8125,4.068,1.5055,1.7825],[79113,1227,20.8662,7.0686,3.895,4.1142,1.4266,3.995],[80340,1224,-23.945,9.6058,1.585,0.793,1.0738,1.55],[81564,1224,-23.8745,11.07,1.585,0.8635,1.333,1.55],[82788,1224,-22.4531,10.15,1.4525,1.335,1.6853,1.4175],[84012,1224,-20.03,10.1836,1.5725,4.708,1.6516,1.5375],[85236,1224,-23.8745,12.8036,1.585,0.8635,1.0244,1.55],[86460,1224,-23.865,13.85,1.585,0.873,1.333,1.55],[87684,1224,-22.3425,13.3986,1.4625,1.2705,1.6266,1.4275],[88908,1227,-20.03,13.3986,1.5825,4.708,1.6266,1.5475],[90135,1224,-23.8745,16.4703,1.585,0.8635,1.4927,1.55],[91359,1224,-23.8745,17.685,1.585,0.8635,0.973,1.55],[92583,1224,-23.39,17.225,0.6107,0.398,1.4203,0.5757],[93807,1224,-20.03,16.8021,1.5825,4.708,1.8432,1.5475],[95031,1224,-23.4613,19.4275,0.645,1.2768,1.3505,0.61],[96255,1224,-23.56,19.4625,1.66,1.178,1.3855,1.625],[97479,1224,-20.73,19.9464,1.5725,1.668,0.8316,1.5375],[98703,1227,-20.03,19.715,1.6275,4.708,1.133,1.6575],[99930,1224,-18.83,10.17,0.6107,0.398,1.638,0.5757],[101154,1224,-16.155,10.175,1.4325,2.503,1.643,1.3975],[102378,1224,-18.83,13.245,0.6107,0.398,1.483,0.5757],[103602,1224,-16.155,12.42,1.6225,2.503,6.158,1.6525],[104826,1224,-13.66,10.1871,0.6107,0.428,1.5509,0.5757],[106050,1224,-10.635,10.1734,1.5775,4.383,1.5546,1.5425],[107274,1224,-13.66,12.42,0.6107,0.428,6.158,0.5757],[108498,1227,-10.635,12.42,1.615,4.383,6.158,1.645],[109725,1224,-18.83,16.15,0.6107,0.398,1.478,0.5757],[110949,1224,-16.034,16.1521,1.4325,2.612,1.4832,1.3975],[112173,1224,-18.83,19.175,0.5855,0.398,1.603,0.5505],[113397,1224,-16.1833,19.21,1.66,2.5113,1.638,1.625],[114621,1224,-12.5125,16.3624,1.0875,1.4705,1.6936,1.0525],[115845,1224,-12.6888,18.304,1.388,1.2943,0.274,1.352],[117069,1224,-10.635,15.8715,1.5775,4.383,0.9765,1.5425],[118293,1227,-10.635,17.585,1.6225,4.383,1.063,1.6525],[119520,1224,-7.95,9.9484,0.6107,0.428,1.3296,0.5757],[120744,1224,-7.95,12.42,0.6107,0.428,6.158,0.5757],[121968,1224,-0.7476,12.305,3.44,7.0806,6.273,3.47],[123192,1224,6.9989,11.365,3.3625,1.1919,5.333,3.3275],[124416,1224,-7.95,14.6819,0.6107,0.428,0.6861,0.5757],[125640,1224,-7.99,16.945,1.2325,0.833,1.633,1.1975],[126864,1224,-0.5828,19.135,3.8925,6.9758,7.593,3.9975],[128088,1227,6.9981,19.7,3.8925,1.1911,6.448,3.9975],[129315,1224,8.3,9.88,0.6107,0.468,1.298,0.5757],[130539,1224,8.3,11.365,0.5975,0.468,5.333,0.5625],[131763,1224,10.4173,9.88,0.6107,1.9831,1.298,0.5757],[132987,1224,10.4173,11.365,0.5975,1.9831,5.333,0.5625],[134211,1224,8.2561,13.3564,0.6107,0.4241,0.9416,0.5757],[135435,1224,10.4411,13.3564,1.7325,1.9391,0.9416,1.6975],[136659,1224,8.3,15.3298,1.4725,0.468,1.3682,1.4375],[137883,1227,9.97,15.3298,1.4725,3.868,1.3682,1.4375],[139110,1224,12.0,10.54,0.6107,0.468,1.958,0.5757],[140334,1224,15.6374,11.365,0.6107,3.5033,5.333,0.5757],[141558,1224,19.25,9.9298,0.6107,0.468,1.3478,0.5757],[142782,1224,19.25,11.365,0.6107,0.468,5.333,0.5757],[144006,1224,21.1688,9.88,0.6107,1.8096,1.298,0.5757],[145230,1224,21.1688,11.365,0.6107,1.8096,5.333,0.5757],[146454,1224,23.56,11.365,0.5782,1.328,5.333,0.6082],[147678,1227,23.56,11.365,3.4725,1.328,5.333,3.4375],[148905,1224,13.655,13.3888,1.7325,2.123,0.9396,1.6975],[150129,1224,14.2075,15.49,1.4725,2.6755,1.208,1.4375],[151353,1224,17.6663,13.5338,1.6125,2.0517,1.0846,1.5775],[152577,1224,16.5311,15.49,1.4725,3.0991,1.208,1.4375],[153801,1224,20.975,13.3736,1.7325,1.733,0.9244,1.6975],[155025,1224,23.56,13.37,0.6107,1.328,0.928,0.5757],[156249,1224,21.205,14.4614,0.5975,1.963,0.2966,0.5625],[157473,1227,21.0825,20.6892,3.505,3.8055,6.0388,3.47]]};
+const mobileView=matchMedia('(pointer:coarse),(max-width:720px)').matches;
+async function assetBytes(url){
+ if(url.startsWith('data:')){
+  const base64=url.slice(url.indexOf(',')+1);
+  if(Uint8Array.fromBase64)return Uint8Array.fromBase64(base64);
+  const raw=atob(base64),bytes=new Uint8Array(raw.length);
+  for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+  return bytes;
+ }
+ const res=await fetch(url);
+ if(!res.ok)throw Error('街景资源加载失败，请刷新重试');
+ return new Uint8Array(await res.arrayBuffer());
+}
+// Each mesh stream is a lossless LZ4 block of byte planes. Expand only during setup.
+function meshStream(packed,name,Type){
+ const [start,size,count,width]=meshLayout[name],planes=new Uint8Array(count*width);
+ let src=start,w=0;
+ function length(n){
+  if(n!==15)return n;
+  let v;do{v=packed[src++];n+=v}while(v===255);
+  return n;
+ }
+ while(src<start+size){
+  const tag=packed[src++],literals=length(tag>>4);
+  planes.set(packed.subarray(src,src+literals),w);src+=literals;w+=literals;
+  if(src>=start+size)break;
+  const distance=packed[src]|(packed[src+1]<<8);src+=2;
+  const matched=length(tag&15)+4;
+  for(let end=w+matched;w<end;w++)planes[w]=planes[w-distance];
+ }
+ if(w!==planes.length)throw Error('街景模型未加载完整，请刷新重试');
+ const interleaved=new Uint8Array(w);
+ for(let k=0;k<width;k++){
+  let out=k;
+  for(let i=k*count,end=i+count;i<end;i++,out+=width)interleaved[out]=planes[i];
+ }
+ return new Type(interleaved.buffer);
+}
+
+async function renderer(){
+ const hint=document.querySelector('#hint'),instructions=hint.textContent;
+ hint.textContent='正在载入沙面街景…';
+ function loadArt(url){
+  const image=new Image();
+  const ready=new Promise((resolve,reject)=>{image.onload=()=>resolve(image);image.onerror=()=>reject(Error('街景贴图加载失败，请刷新重试'))});
+  image.src=url;return ready;
+ }
+ const [meshBytes,streetImage,characterImage,galleryArt]=await Promise.all([
+  assetBytes(sceneAssets.mesh),loadArt(mobileView?sceneAssets.streetMobile:sceneAssets.street),
+  loadArt(sceneAssets.figure),loadArt(mobileView?sceneAssets.galleryMobile:sceneAssets.gallery)
+ ]);
+ let packed=meshBytes;
+ const gl=view.getContext('webgl2',{alpha:false,antialias:!mobileView});if(!gl)throw Error('需要启用 WebGL 2 才能进入街区');
+const prog=gl.createProgram();function shader(kind,source){const sh=gl.createShader(kind);gl.shaderSource(sh,source);gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));gl.attachShader(prog,sh)}
+shader(gl.VERTEX_SHADER,`#version 300 es
+layout(location=0)in vec3 pos;layout(location=1)in vec2 uv;layout(location=2)in float shade;layout(location=3)in vec4 instance;layout(location=4)in vec2 gait;uniform bool crowd,contact;uniform vec3 eye;uniform vec2 angle,scale;out vec2 tex;out float lightness;out vec2 worldXY;layout(location=5)in float faceSlot;layout(location=6)in float armWeight;layout(location=7)in vec4 leftFoot;layout(location=8)in vec4 rightFoot;layout(location=12)in vec4 pelvis;layout(location=13)in vec4 contactInfo;layout(location=14)in vec3 leftGuide;layout(location=15)in vec3 rightGuide;layout(location=9)in vec2 walkSkin;layout(location=10)in vec4 arms;layout(location=11)in vec2 soleGround;flat out float portraitId;out vec3 headLocal;uniform float tide;
+vec2 rotateJoint(vec2 p,float angle){
+ float c=cos(angle),s=sin(angle);
+ return vec2(c*p.x-s*p.y,s*p.x+c*p.y);
+}
+vec3 fitSection(vec3 p,float side,vec3 low,vec3 high,float z0,float z1){
+ vec3 axis=normalize(high-low);
+ vec3 across=normalize(vec3(axis.z,0.,-axis.x));
+ vec3 lateral=cross(axis,across);
+ return mix(low,high,(p.z-z0)/(z1-z0))+across*p.x+lateral*(p.y-side*.129);
+}
+void main(){portraitId=crowd?faceSlot:-1.;headLocal=pos;vec3 wp=pos;float shadow=.18;if(contact){
+ float h=instance.w,level=.005;
+ vec2 footprint=pos.xy*vec2(.43,.31);
+ if(abs(pos.z)>.5){
+  bool left=pos.z<0.;
+  vec4 foot=left?leftFoot:rightFoot;
+  float twist=left?pelvis.z:pelvis.w;
+  level=(left?soleGround.x:soleGround.y)+.006;
+  float contactX=left?contactInfo.x:contactInfo.y;
+  float clearance=left?contactInfo.z:contactInfo.w;
+  float tip=smoothstep(.02,.30,abs(foot.w));
+  vec2 ellipseOffset=pos.xy*vec2(mix(.178,.074,tip),.092)*(1.+clearance);
+  footprint=foot.xy+rotateJoint(vec2(contactX,0.)+ellipseOffset,twist);
+  shadow=mix(.06,.38,1.-smoothstep(.002,.064,clearance));
+ }
+ wp=instance.xyz+vec3(rotateJoint(footprint,h),level);
+ }else if(crowd){float c=cos(instance.w),s=sin(instance.w);
+float side=walkSkin.x,legWeight=walkSkin.y,arm=armWeight;
+bool left=side<0.;
+vec4 foot=left?leftFoot:rightFoot;
+float footYaw=left?pelvis.z:pelvis.w;
+// On the passing pose the weight-bearing hip rises. The shoulders tilt the opposite way.
+float swingPhase=gait.x,amount=gait.y;
+float hipYaw=.065*cos(swingPhase)*amount,hipRoll=-.070*sin(swingPhase)*amount;
+vec2 hipXY=rotateJoint(vec2(0.,side*.129),hipYaw)+vec2(0.,pelvis.y);
+vec3 ankle=foot.xyz,hip=vec3(hipXY,.54+pelvis.x+side*.129*sin(hipRoll));
+vec3 mid=left?leftGuide:rightGuide;
+vec2 shoeProfile=rotateJoint(vec2(pos.x,pos.z-.08),foot.w);
+vec3 shoe=ankle+vec3(rotateJoint(vec2(shoeProfile.x,pos.y-side*.129),footYaw),shoeProfile.y);
+vec2 upperArm=left?arms.xy:arms.zw;
+vec2 elbow=vec2(.004,.693),shoulder=vec2(-.018,.922);
+vec2 bent=elbow+rotateJoint(pos.xz-elbow,arm*(1.-smoothstep(.64,.755,pos.z))*upperArm.y);
+bent=shoulder+rotateJoint(bent-shoulder,arm*upperArm.x);
+float upper=smoothstep(.54,.96,pos.z),head=smoothstep(1.02,1.30,pos.z);
+bent=vec2(0.,.54)+rotateJoint(bent-vec2(0.,.54),-.023*upper*amount);
+vec3 torso=vec3(bent.x,pos.y,bent.y);
+float shoulderRoll=.040*sin(swingPhase-.10)*amount;
+float roll=mix(hipRoll,shoulderRoll,upper)*(1.-.84*head);
+float twist=mix(hipYaw,-.072*cos(swingPhase-.12)*amount,upper)*(1.-.78*head);
+torso.yz=vec2(0.,.82)+rotateJoint(torso.yz-vec2(0.,.82),roll);
+torso.xy=rotateJoint(torso.xy,twist);
+torso.y+=pelvis.y*(1.-.40*upper);
+torso.z+=pelvis.x;
+vec3 limb=torso;
+if(legWeight>0.){
+ vec3 leg=shoe;
+ if(pos.z>.123){
+  vec3 cloth=pos;
+  float legYaw=mix(footYaw,hipYaw,smoothstep(.10,.54,pos.z));
+  cloth.xy=rotateJoint(vec2(pos.x,pos.y-side*.129),legYaw)+vec2(0.,side*.129);
+  vec3 thigh=fitSection(cloth,side,mid,hip,.30,.54);
+  vec3 lower=fitSection(cloth,side,ankle,mid,.08,.30);
+  vec3 fitted=mix(lower,thigh,smoothstep(.245,.36,pos.z));
+  leg=mix(shoe,fitted,smoothstep(.123,.185,pos.z));
+ }
+ limb=mix(torso,leg,legWeight);
+}
+wp=vec3(c*limb.x-s*limb.y,s*limb.x+c*limb.y,limb.z)+instance.xyz;}worldXY=wp.xy;if(shade<0.)wp.z+=.042*sin(.35*wp.x+.74*wp.y+tide)+.024*sin(.66*wp.x-.80*wp.y-.78*tide);vec3 d=wp-eye;float h=angle.x,p=angle.y,f=dot(d.xy,vec2(sin(h),cos(h))),z=f*cos(p)+d.z*sin(p);gl_Position=vec4(dot(d.xy,vec2(cos(h),-sin(h)))*scale.x,(d.z*cos(p)-f*sin(p))*scale.y,z*1.00035-.08001,z);tex=contact?pos.xy:uv;lightness=contact?shadow:shade;}`);
+shader(gl.FRAGMENT_SHADER,`#version 300 es
+precision highp float;in vec2 tex;in float lightness;in vec2 worldXY;flat in float portraitId;in vec3 headLocal;uniform sampler2D portraits;uniform float tide;uniform sampler2D atlas;uniform vec3 eye;uniform bool contact;uniform sampler2D gallery;uniform bool galleryReady;uniform float displayPhase;out vec4 color;
+vec3 displayArt(vec2 uv){
+ uv.x+=.021*sin(displayPhase+uv.y*3.1)*sin(3.14159*uv.x);
+ uv.y+=.025*sin(displayPhase+uv.x*4.7)*sin(3.14159*uv.y);
+ return texture(gallery,(vec2(3.,3.)+clamp(uv,0.,1.)*vec2(1022.,510.))/2048.).rgb;
+}
+float gridWave(float t){
+ float width=fwidth(t);
+ return cos(6.28318*t)*(1.-smoothstep(.16,.60,width));
+}
+void main(){
+ if(contact){float falloff=1.-smoothstep(.12,1.,dot(tex,tex));color=vec4(.10,.075,.055,lightness*falloff);return;}
+ if(lightness>7.5 && tex.x>=0.){
+  vec3 field=displayArt(tex);
+  float leds=.91+.08*gridWave(tex.y*144.)+.045*gridWave(tex.x*288.);
+  float rows=.96+.04*gridWave(tex.y*48.);
+  vec2 cells=tex*vec2(12.,7.);vec2 fw=max(fwidth(cells),vec2(.001));vec2 dist=abs(fract(cells+.5)-.5);
+  vec2 seams=1.-smoothstep(vec2(0.),fw+vec2(.003),dist);
+  float joint=max(seams.x,seams.y)*.19;
+  color=vec4(clamp(field*leds*rows*(1.-joint)*1.10+.012*field*field,0.,1.),1.);return;
+ }
+ if(lightness<0.){
+vec2 p=worldXY;vec2 q=vec2(p.x*.072,p.y*.115)+vec2(tide*.008,tide*.012);
+q+=.038*vec2(sin(p.y*.43+tide*.31),cos(p.x*.31-tide*.27));
+vec2 span=vec2(.124,.232);vec2 uv=vec2(.3755,.7505)+fract(q)*span;
+vec3 c=textureGrad(atlas,uv,dFdx(q)*span,dFdy(q)*span).rgb;
+float crest=.52*sin(p.y*2.8+p.x*.21+tide*1.23)+.29*sin(p.y*4.1-p.x*.67+tide*.84)+.19*sin(p.x*1.4+p.y*1.7-tide);
+c=mix(c*.87,vec3(.83,.95,1.),.39*smoothstep(.64,.96,crest));c=mix(c,vec3(.55,.70,.81),.24*smoothstep(30.,120.,distance(eye.xy,p)));color=vec4(c,1.);
+}else if(tex.x<-.99){color=vec4(-tex.x-1.,tex.y,lightness-2.,1.);}
+else {vec3 rgb=texture(atlas,tex).rgb*lightness;
+ bool faceMaterial=tex.x<.515 && tex.y<.35;
+ // The original glasses and lips are painted on this face tile. Replace its base before feathering the uploaded face.
+ if(portraitId==0. && faceMaterial && headLocal.z>1.)rgb=texture(atlas,vec2(.52,.43)).rgb*lightness;
+ if(portraitId>=0. && (portraitId==1. || faceMaterial) && headLocal.x>.07 && headLocal.z>1.04){
+ vec2 q=vec2((headLocal.y+.001)/.50+.5,.5-(headLocal.z-1.342)/.535);
+ float edge=1.-smoothstep(.91,1.,length((q-.5)*2.));
+ if(edge>0.){
+ vec3 photo=texture(portraits,clamp(q,.008,.992)).rgb;
+ rgb=mix(rgb,photo*(.91+.09*lightness),edge);}
+ }
+ if(galleryReady && portraitId<0. && headLocal.z>=-.001 && headLocal.z<.14 && tex.x<.51 && tex.y>.49){
+  vec2 p=worldXY;float d=100.,along=0.;
+  if(abs(p.x)<6.20){if(p.y>15.){d=22.-p.y;along=p.x;}else if(p.y< -44.){d=p.y+50.5;along=-p.x;}}
+  float center=abs(p.y)<6.16?0.:-33.;
+  if(abs(p.y-center)<6.16 && abs(p.x)>18.){d=24.7-abs(p.x);along=(p.y-center)*(p.x>0.?-1.:1.);}
+  if(d>=0. && d<5.5){
+   vec3 bounce=displayArt(vec2(.5+along/12.4,.95-.08*d));
+   rgb+=.24*bounce*bounce*exp(-.68*d)*(.8+.2*sin(p.y*4.+p.x*1.7));
+  }
+ }
+ color=vec4(rgb,1.);}}`);gl.linkProgram(prog);if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));gl.useProgram(prog);
+function worldMesh(key){
+ const vao=gl.createVertexArray();gl.bindVertexArray(vao);
+ upload(gl.ARRAY_BUFFER,meshStream(packed,key+'V',Float32Array));
+ for(const [slot,size,offset] of [[0,3,0],[1,2,12],[2,1,20]]){
+  gl.enableVertexAttribArray(slot);gl.vertexAttribPointer(slot,size,gl.FLOAT,false,24,offset);
+ }
+ const bytes=meshLayout[key+'I'][3],type=bytes===2?gl.UNSIGNED_SHORT:gl.UNSIGNED_INT;
+ upload(gl.ELEMENT_ARRAY_BUFFER,meshStream(packed,key+'I',bytes===2?Uint16Array:Uint32Array));
+ return {vao,type,bytes,clusters:worldBounds[key]};
+}
+const street=worldMesh('street'),facades=worldMesh('facade'),interiors=worldMesh('placed');
+const planes=new Float32Array(20);
+function viewPlanes(eye,yaw,pitch,tanX){
+ const sh=Math.sin(yaw),ch=Math.cos(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
+ const fx=cp*sh,fy=cp*ch,fz=sp,tanY=1/1.44;
+ function set(i,a,b,c,offset=0){planes[i]=a;planes[i+1]=b;planes[i+2]=c;planes[i+3]=offset-a*eye[0]-b*eye[1]-c*eye[2]}
+ set(0,fx*tanX+ch,fy*tanX-sh,fz*tanX);
+ set(4,fx*tanX-ch,fy*tanX+sh,fz*tanX);
+ set(8,fx*tanY-sp*sh,fy*tanY-sp*ch,fz*tanY+cp);
+ set(12,fx*tanY+sp*sh,fy*tanY+sp*ch,fz*tanY-cp);
+ set(16,fx,fy,fz,-.025);
+}
+function visibleCluster(b){
+ for(let i=0;i<20;i+=4){
+  const a=planes[i],v=planes[i+1],c=planes[i+2];
+  if(a*b[2]+v*b[3]+c*b[4]+planes[i+3]+Math.abs(a)*b[5]+Math.abs(v)*b[6]+Math.abs(c)*b[7]<0)return false;
+ }
+ return true;
+}
+function drawWorld(mesh){
+ gl.bindVertexArray(mesh.vao);
+ let first=0,count=0;
+ for(const b of mesh.clusters){
+  if(visibleCluster(b)){if(!count)first=b[0];count+=b[1]}
+  else if(count){gl.drawElements(gl.TRIANGLES,count,mesh.type,first*mesh.bytes);count=0}
+ }
+ if(count)gl.drawElements(gl.TRIANGLES,count,mesh.type,first*mesh.bytes);
+}
+const galleryTexture=gl.createTexture();
+const galleryReady=gl.getUniformLocation(prog,'galleryReady'),displayPhase=gl.getUniformLocation(prog,'displayPhase');
+gl.uniform1i(gl.getUniformLocation(prog,'gallery'),2);
+const reducedDisplay=matchMedia('(prefers-reduced-motion: reduce)');
+gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,galleryTexture);
+gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,1,1,0,gl.RGB,gl.UNSIGNED_BYTE,new Uint8Array([180,170,149]));
+gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+gl.activeTexture(gl.TEXTURE0);
+{
+ gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,galleryTexture);
+ gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,galleryArt);
+ gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+ gl.uniform1i(galleryReady,1);gl.activeTexture(gl.TEXTURE0);
+};
+
+const crowdVao=gl.createVertexArray(),crowdFlag=gl.getUniformLocation(prog,'crowd');
+gl.bindVertexArray(crowdVao);
+function upload(target,data){gl.bindBuffer(target,gl.createBuffer());gl.bufferData(target,data,gl.STATIC_DRAW)}
+upload(gl.ARRAY_BUFFER,meshStream(packed,'body',Float32Array));
+for(const [i,size,off] of [[0,3,0],[1,2,12],[2,1,20],[6,1,24]]){gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,size,gl.FLOAT,false,28,off)}
+// Per-vertex anatomical side and leg weight for both appearances and both crowd LODs.
+upload(gl.ARRAY_BUFFER,meshStream(packed,'weights',Int8Array));
+gl.enableVertexAttribArray(9);gl.vertexAttribPointer(9,2,gl.BYTE,true,2,0);
+let indices=meshStream(packed,'indices',Uint16Array);const indicesCount=indices.length;const nearIndexBuffer=gl.createBuffer(),farIndexBuffer=gl.createBuffer();
+gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,nearIndexBuffer);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.STATIC_DRAW);indices=null;
+let distantIndices=meshStream(packed,'distantIndices',Uint16Array);const distantIndicesCount=distantIndices.length;
+gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,farIndexBuffer);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,distantIndices,gl.STATIC_DRAW);distantIndices=null;
+
+const instanceFloats=35,instanceBytes=instanceFloats*4;
+const instanceBuffer=gl.createBuffer(),instanceData=new Float32Array((people.length+1)*instanceFloats);
+gl.bindBuffer(gl.ARRAY_BUFFER,instanceBuffer);gl.bufferData(gl.ARRAY_BUFFER,instanceData.byteLength,gl.DYNAMIC_DRAW);
+const bodyAttributes=[[3,4,0],[4,2,16],[5,1,24],[7,4,28],[8,4,44],[12,4,60],[10,4,76],[14,3,116],[15,3,128]];
+for(const [slot,size,offset] of bodyAttributes){gl.enableVertexAttribArray(slot);gl.vertexAttribPointer(slot,size,gl.FLOAT,false,instanceBytes,offset);gl.vertexAttribDivisor(slot,1)}
+const contactFlag=gl.getUniformLocation(prog,'contact'),contactVao=gl.createVertexArray();
+gl.bindVertexArray(contactVao);
+const shadowVertices=[];
+for(const part of [0,-1,1]){
+ for(const [x,y] of [[-1,-1],[1,-1],[-1,1],[-1,1],[1,-1],[1,1]])shadowVertices.push(x,y,part);
+}
+upload(gl.ARRAY_BUFFER,new Float32Array(shadowVertices));
+gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,3,gl.FLOAT,false,0,0);
+const shadowAttributes=[[3,4,0],[7,4,28],[8,4,44],[12,4,60],[11,2,92],[13,4,100]];
+gl.bindBuffer(gl.ARRAY_BUFFER,instanceBuffer);
+for(const [slot,size,offset] of shadowAttributes){
+ gl.enableVertexAttribArray(slot);gl.vertexAttribPointer(slot,size,gl.FLOAT,false,instanceBytes,offset);
+ gl.vertexAttribDivisor(slot,1);
+}
+gl.bindVertexArray(crowdVao);
+function drawShadowRange(start,count){
+ for(const [slot,size,offset] of shadowAttributes){
+  gl.vertexAttribPointer(slot,size,gl.FLOAT,false,instanceBytes,instanceBytes*start+offset);
+ }
+ gl.drawArraysInstanced(gl.TRIANGLES,0,18,count);
+}
+function drawContacts(){
+ gl.bindVertexArray(contactVao);gl.bindBuffer(gl.ARRAY_BUFFER,instanceBuffer);
+ gl.uniform1i(contactFlag,1);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
+ drawShadowRange(0,nearCount+(playerLook==='white'?1:0));
+ if(farStart<capacity)drawShadowRange(farStart,capacity-farStart);
+ gl.depthMask(true);gl.disable(gl.BLEND);gl.uniform1i(contactFlag,0);
+}
+let whiteIndices=meshStream(packed,'whiteIndices',Uint16Array);const whiteIndicesCount=whiteIndices.length;
+const whiteIndexBuffer=gl.createBuffer();
+gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,whiteIndexBuffer);
+gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,whiteIndices,gl.STATIC_DRAW);whiteIndices=null;
+const whiteTexture=gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D,whiteTexture);
+gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([248,247,244,255]));
+gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+const capacity=people.length+1;
+let nearCount=0,farStart=capacity;
+function drawWalkers(start,count,buffer,indexCount){
+ if(!count)return;
+ gl.bindBuffer(gl.ARRAY_BUFFER,instanceBuffer);
+ for(const [slot,size,offset] of bodyAttributes)gl.vertexAttribPointer(slot,size,gl.FLOAT,false,instanceBytes,instanceBytes*start+offset);
+ gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,buffer);
+ gl.drawElementsInstanced(gl.TRIANGLES,indexCount,gl.UNSIGNED_SHORT,0,count);
+}
+function uploadWalkers(look,eye,tanX){
+ const direction=look?.yaw??yaw,sin=Math.sin(direction),cos=Math.cos(direction);
+ const tilt=look?.pitch??pitch,cp=Math.cos(tilt),sp=Math.sin(tilt);nearCount=0;farStart=capacity;
+ for(let i=0;i<people.length;i++){
+ const person=people[i],dx=person[0]-eye[0],dy=person[1]-eye[1],z=person[2]+.84-eye[2];
+ const forward=dx*sin+dy*cos,depth=cp*forward+sp*z,side=dx*cos-dy*sin,up=cp*z-sp*forward;
+ if(dx*dx+dy*dy<1.35*1.35 || depth < -1.15 || Math.abs(side)>Math.max(0,depth)*tanX+1.15*(1+tanX) || Math.abs(up)>Math.max(0,depth)/1.44+2)continue;
+ const at=instanceFloats*(dx*dx+dy*dy<(mobileView?18:64)?nearCount++:--farStart);instanceData.set(person,at);instanceData[at+4]=routes[i].phase;instanceData[at+5]=routes[i].stride;instanceData[at+6]=-1;writeWalkPose(instanceData,at,routes[i].feet);
+ }
+ const white=playerLook==='white';
+ const portraitSlot=hasPortrait?Number(white):-1;
+ instanceData.set([x,y,floorHeight(x,y),facing,playerPhase,playerStride,portraitSlot],instanceFloats*nearCount);writeWalkPose(instanceData,instanceFloats*nearCount,playerWalk,white);
+ if(!white)nearCount++;
+ gl.bindBuffer(gl.ARRAY_BUFFER,instanceBuffer);gl.bufferSubData(gl.ARRAY_BUFFER,0,instanceData);
+}
+const personTexture=gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D,personTexture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,characterImage);gl.generateMipmap(gl.TEXTURE_2D);
+
+const streetTexture=gl.createTexture();const portraitTex=gl.createTexture();let version=-1;gl.uniform1i(gl.getUniformLocation(prog,'portraits'),1);
+function uploadPhotos(){if(version===headVersion)return;gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,portraitTex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,heads);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.activeTexture(gl.TEXTURE0);version=headVersion}
+const tide=gl.getUniformLocation(prog,'tide'),eye=gl.getUniformLocation(prog,'eye'),angle=gl.getUniformLocation(prog,'angle'),scale=gl.getUniformLocation(prog,'scale');gl.bindTexture(gl.TEXTURE_2D,streetTexture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,streetImage);gl.generateMipmap(gl.TEXTURE_2D);gl.enable(gl.DEPTH_TEST);gl.clearColor(.47,.66,.80,1);packed=null;hint.textContent=instructions;let last=performance.now();
+let pixelRatio=mobileView?Math.min(devicePixelRatio,1.18):Math.min(devicePixelRatio,2);
+let qualityTime=0,qualityFrames=0,fastTime=0,lastMap=-Infinity;
+function drawSize(width,height,elapsed){
+ if(mobileView && elapsed>0 && elapsed<1.5 && !document.hidden){
+  qualityTime+=elapsed;qualityFrames++;
+  if(qualityTime>=1){
+   const average=qualityTime/qualityFrames;
+   if(average>.040){pixelRatio=Math.max(.86,pixelRatio-.13);fastTime=0}
+   else if(average<.021){
+    fastTime+=qualityTime;
+    if(fastTime>=3){pixelRatio=Math.min(1.5,devicePixelRatio,pixelRatio+.08);fastTime=0}
+   }else fastTime=0;
+   qualityTime=qualityFrames=0;
+  }
+ }
+ const ratio=mobileView?Math.min(devicePixelRatio,pixelRatio,Math.sqrt(720000/Math.max(1,width*height))):pixelRatio;
+ const w=Math.max(1,Math.round(width*ratio)),h=Math.max(1,Math.round(height*ratio));
+ if(view.width!==w||view.height!==h){view.width=w;view.height=h}
+ gl.viewport(0,0,w,h);
+ return w/h;
+}
+
+function draw(now){gl.uniform1f(tide,now*.00075);gl.uniform1f(displayPhase,reducedDisplay.matches?0:(now*.00029)%(Math.PI*2));
+const elapsed=(now-last)/1000,dt=Math.max(0,Math.min(.12,elapsed));last=now;
+ const ticks=Math.max(1,Math.ceil(dt*30));
+ for(let i=0;i<ticks;i++){const step=dt/ticks;updateWalkers(step);updatePlayer(step)}
+ followReach+=(zoomReach-followReach)*(1-Math.exp(-12*dt));
+const aspect=drawSize(view.clientWidth,view.clientHeight,elapsed),look=focusPhoto();
+ const position=look?.eye??cameraPosition(),heading=look?.yaw??yaw,tilt=look?.pitch??pitch;
+ uploadWalkers(look,position,aspect/1.44);uploadPhotos();
+ gl.uniform3fv(eye,position);gl.uniform2f(angle,heading,tilt);gl.uniform2f(scale,1.44/aspect,1.44);
+ viewPlanes(position,heading,tilt,aspect/1.44);
+ gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.uniform1i(crowdFlag,0);
+ gl.bindTexture(gl.TEXTURE_2D,streetTexture);drawWorld(street);drawWorld(facades);
+ gl.bindTexture(gl.TEXTURE_2D,galleryTexture);drawWorld(interiors);
+drawContacts();gl.bindVertexArray(crowdVao);gl.bindTexture(gl.TEXTURE_2D,personTexture);gl.uniform1i(crowdFlag,1);drawWalkers(0,nearCount,nearIndexBuffer,indicesCount);drawWalkers(farStart,capacity-farStart,farIndexBuffer,distantIndicesCount);
+ if(playerLook==='white'){
+  gl.bindTexture(gl.TEXTURE_2D,whiteTexture);
+  drawWalkers(nearCount,1,whiteIndexBuffer,whiteIndicesCount);
+ }
+if(now-lastMap>=100){drawMap();lastMap=now}
+ requestAnimationFrame(draw)
+}
+requestAnimationFrame(draw)
+}
+const panel=document.querySelector('#photoPanel');
+const pick=document.querySelector('#filePick');
+const selectPhoto=document.querySelector('#selectPhoto');
+const cropInfo=document.querySelector('#cropInfo');
+let generation=0,classifier;
+const heads=document.createElement('canvas');heads.width=heads.height=160;
+const headCtx=heads.getContext('2d');
+const portraitKey='shamian.v3.playerPortrait';
+let hasPortrait=false,headVersion=0,toastTimer=0;
+function notice(t){personToast.textContent=t;clearTimeout(toastTimer);toastTimer=setTimeout(()=>personToast.textContent='',6500)}
+function decodePhoto(url){return new Promise((resolve,reject)=>{const im=new Image();im.onload=()=>resolve(im);im.onerror=reject;im.src=url})}
+function paintPortrait(image){
+ headCtx.drawImage(image,0,0,heads.width,heads.height);
+ hasPortrait=true;
+ headVersion++;
+
+}
+async function restorePortrait(){
+ const version=headVersion;
+ try{
+  const saved=localStorage.getItem(portraitKey);
+  if(!saved||!saved.startsWith('data:image/jpeg;base64,'))return;
+  const image=await decodePhoto(saved);
+  if(headVersion===version)paintPortrait(image);
+ }catch{}
+}
+async function putFace(url,token){
+ const image=await decodePhoto(url);
+ if(token!==generation||!panel.open)return;
+ paintPortrait(image);
+ beginLookPreview();
+ try{
+  localStorage.setItem(portraitKey,url);
+  notice('已保存到你的角色');
+ }catch{
+  notice('头像已应用，本次浏览器未能保存');
+ }
+}
+let preview=null;
+function endLookPreview(){preview=null}
+function cameraBlocked(px,py){
+ return px< -24.51||px>24.51||py< -50.30||py>21.81||furniture.some(r=>containsXY(px,py,r,.09))||
+ (!shopFloor(px,py)&&blocks.some(([l,b,r,n])=>px>l-.16&&px<r+.16&&py>b-.16&&py<n+.16));
+}
+function orbitClear(h,dist){
+ const sx=Math.sin(h),cy=Math.cos(h);
+ for(let i=1;i<=24;i++){
+  const t=dist*i/24,px=x-t*sx,py=y-t*cy;
+  if(cameraBlocked(px,py))return dist*(i-1)/24;
+ }
+ return dist;
+}
+function beginLookPreview(whileWalking=false){
+ const front=-Math.PI/2-facing;
+ // Find the closest unobstructed front view, including when changing beside a wall.
+ let best=front,bestClear=-1;
+ for(const offset of [0,.35,-.35,.7,-.7,1.05,-1.05,1.57,-1.57,2.2,-2.2,Math.PI]){
+  const h=front+offset,clear=orbitClear(h,2.17);
+  if(clear>bestClear){best=h;bestClear=clear}
+  if(clear>=2.16)break;
+ }
+ const bodyHeading=whileWalking?null:-Math.PI/2-best;
+ const delta=Math.atan2(Math.sin(best-yaw),Math.cos(best-yaw));
+ preview={bodyHeading,front:yaw+delta,amount:preview?.amount??0,held:true,showFor:whileWalking?.75:0};
+}
+function advancePreview(dt,moved){
+ if(!preview)return;
+ preview.showFor=Math.max(0,preview.showFor-dt);
+ if(moved&&preview.showFor===0)preview.held=false;
+ preview.amount=Math.max(0,Math.min(1,preview.amount+(preview.held?1:-1)*dt/.55));
+ if(!preview.held&&preview.amount===0)preview=null;
+}
+function focusPhoto(){
+ if(preview){
+  const t=preview.amount*preview.amount*(3-2*preview.amount);
+  const delta=Math.atan2(Math.sin(preview.front-yaw),Math.cos(preview.front-yaw));
+  const h=yaw+delta*t,p=pitch*(1-t)-.075*t;
+  const reach=orbitClear(h,followReach*(1-t)+2.17*t);
+  const target=1.60*(1-t)+.96*t;
+  return {eye:[x-reach*Math.cos(p)*Math.sin(h),y-reach*Math.cos(p)*Math.cos(h),floorHeight(x,y)+target-reach*Math.sin(p)],yaw:h,pitch:p};
+ }
+
+ return null;
+}
+async function detect(im){const c=document.createElement('canvas'),f=Math.min(640/Math.max(im.width,im.height),1);c.width=Math.max(1,Math.round(im.width*f));c.height=Math.max(1,Math.round(im.height*f));const ct=c.getContext('2d',{willReadFrequently:true});ct.drawImage(im,0,0,c.width,c.height);const rgba=ct.getImageData(0,0,c.width,c.height).data,gray=new Uint8Array(c.width*c.height);for(let i=0;i<gray.length;i++)gray[i]=(rgba[i*4]*2+rgba[i*4+1]*7+rgba[i*4+2])/10;
+ if(!classifier)classifier=pico.unpack_cascade(new Int8Array((await assetBytes(sceneAssets.face)).buffer));
+ const ds=pico.run_cascade({pixels:gray,nrows:c.height,ncols:c.width,ldim:c.width},classifier,{shiftfactor:.11,scalefactor:1.16,minsize:16,maxsize:Math.min(c.width,c.height)});return pico.cluster_detections(ds,.25).filter(a=>a[3]>4).sort((a,b)=>b[3]-a[3]).map(([r,x,s])=>({x:x/c.width,y:(r-s*.10)/c.height,s:s*1.32/Math.min(c.width,c.height)}))}
+const lookKey='shamian.v3.playerLook';
+const switchLook=document.querySelector('#switchLook');
+let playerLook='streetwear';
+try{if(localStorage.getItem(lookKey)==='white')playerLook='white'}catch{}
+const quickLook=document.querySelector('#quickLook');
+function updateLookLabels(){
+ const next=playerLook==='white'?'街头穿搭':'白模';
+ for(const button of [quickLook,switchLook]){
+  button.title='切换为'+next;button.setAttribute('aria-label','切换形象，换为'+next);
+ }
+}
+function togglePlayerLook(){
+ const held=keys.size>0||stickPointer!==null;
+ playerLook=playerLook==='white'?'streetwear':'white';
+ const name=playerLook==='white'?'白模':'街头穿搭';
+ try{localStorage.setItem(lookKey,playerLook)}catch{}
+ updateLookLabels();
+ if(panel.open)panel.close();
+ // A moving player keeps walking through the brief front view.
+ beginLookPreview(held);
+ notice('已切换为'+name);
+ view.focus({preventScroll:true});
+}
+switchLook.onclick=togglePlayerLook;
+// Secondary touches do not generate a click on every mobile browser.
+let quickPointer=null,lastTouchToggle=-Infinity;
+quickLook.onpointerdown=e=>{
+ if(e.pointerType!=='touch'||quickPointer!==null)return;
+ quickPointer=e.pointerId;quickLook.setPointerCapture(e.pointerId);
+};
+quickLook.onpointerup=e=>{
+ if(quickPointer!==e.pointerId)return;
+ quickPointer=null;
+ const bounds=quickLook.getBoundingClientRect();
+ if(e.clientX>=bounds.left&&e.clientX<=bounds.right&&e.clientY>=bounds.top&&e.clientY<=bounds.bottom){
+  lastTouchToggle=performance.now();togglePlayerLook();
+ }
+};
+quickLook.onpointercancel=quickLook.onlostpointercapture=e=>{if(quickPointer===e.pointerId)quickPointer=null};
+quickLook.onclick=e=>{
+ if(!e.detail||e.pointerType==='mouse'||performance.now()-lastTouchToggle>600)togglePlayerLook();
+};
+updateLookLabels();
+selectPhoto.onclick=()=>pick.click();
+pick.onchange=async()=>{
+ const file=pick.files[0];
+ if(!file)return;
+ pick.value='';
+ const token=++generation;
+ selectPhoto.disabled=switchLook.disabled=true;
+ cropInfo.textContent='正在处理照片…';
+ const url=URL.createObjectURL(file);
+ try{
+  const image=await decodePhoto(url);
+  if(token!==generation||!panel.open)return;
+  const face=(await detect(image))[0];
+  if(token!==generation||!panel.open)return;
+  const side=Math.min(image.width,image.height)*Math.min(1,face?.s??1);
+  const left=Math.max(0,Math.min(image.width-side,(face?.x??.5)*image.width-side/2));
+  const top=Math.max(0,Math.min(image.height-side,(face?.y??.38)*image.height-side/2));
+  const thumb=document.createElement('canvas');
+  thumb.width=thumb.height=160;
+  thumb.getContext('2d').drawImage(image,left,top,side,side,0,0,160,160);
+  await putFace(thumb.toDataURL('image/jpeg',.89),token);
+  if(token===generation&&panel.open)panel.close();
+ }catch{
+  if(token===generation)cropInfo.textContent='图片无法读取，请重新选择 JPG、PNG 或 WebP 照片。';
+ }finally{
+  URL.revokeObjectURL(url);
+  if(token===generation)selectPhoto.disabled=switchLook.disabled=false;
+ }
+};
+function openPhoto(){stopControls();cropInfo.textContent='';selectPhoto.disabled=switchLook.disabled=false;panel.showModal()}
+document.querySelector('#addPhoto').onclick=openPhoto;
+panel.onclick=e=>{
+ if(e.target!==panel)return;
+ const box=panel.getBoundingClientRect();
+ if(e.clientX<box.left||e.clientX>box.right||e.clientY<box.top||e.clientY>box.bottom)panel.close();
+};
+panel.addEventListener('close',()=>{generation++;keys.clear()});
+if(location.hash==='#photo'||new URLSearchParams(location.hash.slice(1)).has('join'))openPhoto();
+restorePortrait();
+renderer().catch(e=>{document.querySelector('#hint').textContent=e.message})
+</script></html>
