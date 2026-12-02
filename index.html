@@ -12,5 +12,6 @@
   const destination=new URL(versions[version]||versions.v6,entry);
   entry.searchParams.delete('version');destination.search=entry.search;destination.hash=entry.hash;
   if(version==='v5')destination.searchParams.set('rev','motion-2');
+  if(version==='v6')destination.searchParams.set('rev','mobile-1');
   location.replace(destination.href);
 </script></head><body><a href="v6/">进入琶醍双地标漫游</a></body></html>
