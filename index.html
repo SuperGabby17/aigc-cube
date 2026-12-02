@@ -11,5 +11,6 @@
   const version=Object.hasOwn(versions,requested)?requested:active;
   const destination=new URL(versions[version]||versions.v5,entry);
   entry.searchParams.delete('version');destination.search=entry.search;destination.hash=entry.hash;
+  if(version==='v5')destination.searchParams.set('rev','stream-1');
   location.replace(destination.href);
 </script></head><body><a href="v5/">进入摩天大楼漫游</a></body></html>
