@@ -1,16 +1,16 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="active-version" content="v5">
+<meta name="active-version" content="v6">
 <title>扫码互动</title>
 <script>
   // The active version is the public destination of the original QR code.
-  const versions={v1:'v1.html',v2:'香港街口360.html',v3:'v3.html',v4:'v4/',v5:'v5/'};
+  const versions={v1:'v1.html',v2:'香港街口360.html',v3:'v3.html',v4:'v4/',v5:'v5/',v6:'v6/'};
   const entry=new URL(location.href);
   const requested=entry.searchParams.get('version');
   const active=document.querySelector('meta[name="active-version"]').content;
   const version=Object.prototype.hasOwnProperty.call(versions,requested)?requested:active;
-  const destination=new URL(versions[version]||versions.v5,entry);
+  const destination=new URL(versions[version]||versions.v6,entry);
   entry.searchParams.delete('version');destination.search=entry.search;destination.hash=entry.hash;
   if(version==='v5')destination.searchParams.set('rev','motion-2');
   location.replace(destination.href);
-</script></head><body><a href="v5/">进入摩天大楼漫游</a></body></html>
+</script></head><body><a href="v6/">进入琶醍双地标漫游</a></body></html>
