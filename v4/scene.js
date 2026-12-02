@@ -131,9 +131,10 @@ function buildFlight(canvas) {
   oval(rider,0,.21,0,.255,.34,.215,cream);
   oval(rider,-.077,.22,0,.191,.22,.212,hound);
   oval(rider,.019,.435,0,.215,.081,.214,teal);
-  const scarf=group(rider,-.16,.44,0);oval(scarf,-.16,.008,0,.22,.044,.070,teal);
+  const scarf=group(rider,-.16,.44,0);scarf.rotation.y=-.56;
+  oval(scarf,-.138,.020,0,.186,.040,.062,teal);
   oval(rider,.21,.383,0,.024,.059,.046,gold);
-  const tail=group(rider,-.20,.15,-.025);
+  const tail=group(rider,-.20,.092,-.025);
   oval(tail,-.12,.09,0,.18,.063,.062,hound).rotation.z=-.48;
   oval(tail,-.249,.154,0,.073,.051,.051,cream);
   const head=group(rider,.08,.63,0);
@@ -167,8 +168,8 @@ function buildFlight(canvas) {
   }
   // Cross-sections run continuously from the shoulder through the bent wrist
   // into the palm. Each section gives its centre, two radii and fur colour.
-  function forepaw(sections,acrossPalm){
-    const sides=16,points=[],colors=[],faces=[];
+  function forepaw(sections,acrossPalm,sides=16){
+    const points=[],colors=[],faces=[];
     const centers=sections.map(([x,y,z])=>V(x,y,z));
     const across=V(...acrossPalm);
     for(let row=0;row<sections.length;row++){
@@ -198,18 +199,31 @@ function buildFlight(canvas) {
     geometry.setIndex(faces);geometry.computeVertexNormals();
     part(rider,geometry,0,0,0,1,1,1,0xffffff);
   }
-  // Raised foreleg. The last sections broaden horizontally under the tray.
+  // Sweep one continuous bend into the forearm. The width peaks at the
+  // outside of the elbow and eases back to the narrower wrist.
+  const elbow=[];
+  const bendStart=V(-.325,.300,-.030),upperTangent=V(-.515,.254,.088);
+  const lowerTangent=V(-.673,.321,.250),bendEnd=V(-.626,.587,.180);
+  for(let i=0;i<=20;i++){
+    const t=i/20,u=1-t;
+    const p=bendStart.clone().multiplyScalar(u*u*u)
+      .addScaledVector(upperTangent,3*u*u*t).addScaledVector(lowerTangent,3*u*t*t)
+      .addScaledVector(bendEnd,t*t*t);
+    const fullness=Math.sin(pi*t)**2;
+    elbow.push([p.x,p.y,p.z,.090*u+.071*t+.017*fullness,
+      .088*u+.073*t+.017*fullness,hound]);
+  }
+  // The shoulder, bend, wrist and palm share the same rings and normals.
   forepaw([
     [-.035,.315,-.120,.058,.066,hound],[-.125,.336,-.139,.108,.109,hound],
-    [-.238,.331,-.101,.107,.101,hound],[-.371,.327,-.022,.088,.087,hound],
-    [-.503,.352,.060,.079,.081,hound],[-.574,.396,.112,.082,.086,hound],
-    [-.607,.464,.142,.080,.081,hound],[-.610,.551,.147,.072,.075,hound],
-    [-.602,.643,.132,.062,.068,hound],[-.596,.717,.120,.060,.064,0xd79b66],
+    [-.218,.324,-.094,.105,.100,hound],[-.272,.313,-.062,.097,.094,hound],
+    ...elbow,[-.615,.644,.163,.066,.070,hound],[-.606,.688,.145,.062,.066,hound],
+    [-.598,.728,.130,.060,.064,0xd79b66],
     [-.595,.761,.120,.061,.061,0xf2d0a5],[-.596,.800,.132,.065,.064,cream],
     [-.600,.837,.152,.077,.070,cream],[-.603,.863,.182,.094,.068,cream],
     [-.597,.880,.214,.107,.060,cream],[-.587,.889,.247,.108,.048,cream],
     [-.578,.893,.271,.086,.037,cream],[-.572,.894,.288,.045,.028,cream]
-  ],[Math.cos(.20),0,-Math.sin(.20)]);
+  ],[Math.cos(.20),0,-Math.sin(.20)],24);
   // Four rounded digits fan out towards the rim, with pads on the contact side.
   const trayPalm=group(rider,-.587,.895,.243);
   trayPalm.rotation.y=.20;
@@ -332,10 +346,10 @@ function buildFlight(canvas) {
       shin.rotation.z=Math.atan2(px-kx,ky-py);paw.position.x=px;paw.position.y=py;cranks[k].rotation.z=a;
     });
     rider.rotation.z=.032*Math.cos(beat)*wobble;head.rotation.z=.05*Math.sin(beat)*wobble+.09*answer;
-    head.rotation.y=-.44+.14*Math.sin(t*1.07);tail.rotation.z=.12*Math.sin(t*7.1);tail.rotation.y=.60*Math.sin(t*8.4);
+    head.rotation.y=-.44+.14*Math.sin(t*1.07);tail.rotation.z=.55+.075*Math.sin(t*7.1);tail.rotation.y=.60*Math.sin(t*8.4);
     ears.forEach((ear,i)=>{ear.rotation.x=(i?1:-1)*(.1+.13*Math.cos(beat));ear.rotation.z=.09*Math.sin(beat+.8)});
     eyes.forEach(g=>g.scale.y=1-.90*Math.max(0,(Math.cos(t*1.48+2)-.985)/.015));
-    jaw.rotation.z=-answer*(.23+.22*Math.sin(t*17));scarf.rotation.z=.14*Math.sin(t*6);
+    jaw.rotation.z=-answer*(.23+.22*Math.sin(t*17));scarf.rotation.z=-.11+.10*Math.sin(t*6);
     poseToys(t,progress,motion);
     sweets.visible=shot.key==='candy';sweets.rotation.y=t*.58;
     sky.rotation.y=.018*t*wobble;
