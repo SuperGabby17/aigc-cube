@@ -5,6 +5,13 @@ body{color:var(--ink);background:#a9d4da;font:16px/1.45 "Trebuchet MS","Microsof
 #stage{position:fixed;inset:0;background:radial-gradient(ellipse at 18% 30%,#fff2ccba,transparent 40%),linear-gradient(168deg,#70b3c7,#b6dfe0 49%,#f4e8cd 87%)}
 #sky{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
 #sky:active{cursor:grabbing}
+#toys{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.toy{position:absolute;pointer-events:auto;transform:translate(-50%,-50%);padding:0;background:none;border:0;border-radius:50%;min-width:44px;min-height:44px}
+.toy:active{transform:translate(-50%,-50%)}
+.toy::after{content:"";position:absolute;bottom:0;left:25%;width:50%;height:7%;border:1px solid #fff9e6a6;border-radius:50%;box-shadow:0 1px 5px #4675862b}
+.toy:disabled{pointer-events:none}
+.toy:disabled::after{display:none}
+.flat-toy{position:absolute;pointer-events:none;transform:translate(-50%,-50%);object-fit:fill}
 #intro{position:absolute;top:47%;left:50%;transform:translate(-50%,-50%);background:var(--paper);padding:10px 18px;border-radius:22px;white-space:nowrap}
 button{font:inherit;font-weight:700;color:inherit;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 button:focus-visible,canvas:focus-visible,summary:focus-visible{outline:3px solid var(--rust);outline-offset:2px}
@@ -15,7 +22,7 @@ button:active{transform:translateY(1px)}
 .flight-tools svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
 #reply{position:absolute;pointer-events:none;background:#fff8e5;border:2px solid var(--ink);border-radius:16px 16px 16px 4px;box-shadow:3px 3px 0 var(--ink);padding:8px 13px;width:max-content;max-width:min(80vw,315px);overflow-wrap:break-word;z-index:1}
 #reply span{font-size:.75rem;color:var(--rust);font-weight:700;display:block}
-#reply strong{display:block;font-size:clamp(1rem,3.5vw,1.4rem);line-height:1.45}
+#reply strong{display:block;font-size:clamp(1rem,3.5vw,1.4rem);line-height:1.45;text-wrap:balance}
 dialog{background:var(--paper);color:var(--ink);border:1px solid var(--ink);border-radius:16px;width:min(90vw,410px);max-height:82dvh;overflow:auto;padding:16px 20px;box-shadow:4px 5px 0 #24485255}
 dialog::backdrop{background:#173e4a77}
 .sheet-head{display:flex;justify-content:space-between;align-items:center;gap:8px}

@@ -164,15 +164,16 @@ function buildFlight(canvas) {
       rod(rider,[.06,.35,.142],[.32,.17,.13],.067,hound);
       oval(rider,.354,.132,.13,.092,.063,.066,cream);
     }else{
-      rod(rider,[.015,.34,-.15],[-.11,.60,-.29],.070,hound);
-      rod(rider,[-.11,.60,-.29],[-.20,.86,-.38],.062,hound);
-      oval(rider,-.21,.90,-.39,.083,.079,.075,cream);
+      rod(rider,[-.025,.35,-.14],[-.46,.52,-.04],.070,hound);
+      rod(rider,[-.46,.52,-.04],[-.54,.86,.10],.062,hound);
+      oval(rider,-.54,.90,.11,.094,.074,.083,cream);
     }
   }
-  // A miniature polar bear balances on a parcel rack that the dog supports.
-  const rack=group(rider,-.22,.97,-.40);
-  
-  block(rack,0,.005,0,.51,.065,.355,red);
+  // Both toys share the tray's moving frame, but can land independently.
+  const rack=group(rider,-.54,.97,.11);
+  oval(rack,0,-.003,0,.405,.040,.284,red);
+  oval(rack,0,.020,0,.395,.023,.276,gold);
+  oval(rack,0,.035,0,.36,.016,.246,cream);
   const bear=group(rack,0,.053,0);bear.scale.setScalar(1.16);
   oval(bear,0,.209,0,.26,.207,.175,white);
   oval(bear,.186,.333,0,.162,.156,.140,white);oval(bear,.322,.306,0,.096,.073,.10,cream);
@@ -182,7 +183,8 @@ function buildFlight(canvas) {
     oval(bear,.275,.369,k*.092,.024,.026,.022,ink);
     for(const x of [-.15,.13])oval(bear,x,.066,k*.105,.080,.089,.059,white);
   }
-  const king=group(bear,-.05,.385,0);
+  const king=group(rack);
+  king.scale.setScalar(1.16);
   oval(king,0,.13,0,.122,.168,.112,deep);oval(king,.016,.334,0,.107,.114,.10,tan);
   for(const z of [-.055,.055])oval(king,.097,.349,z,.015,.016,.012,ink);
   oval(king,.094,.26,0,.050,.063,.054,ink);
@@ -225,7 +227,25 @@ function buildFlight(canvas) {
   // The distant cloud banks share one mesh; the whole sky drifts slowly as the aircraft flies.
 
   bake(sky);
-  const targets={formation:V(.02,.98,.55),pilot:V(-.64,.82,0),bike:V(.16,1.73,1.66),stack:V(.06,2.53,1.51),dog:V(.095,2.52,1.66),candy:V(.12,2.49,1.51)};
+  const targets={formation:V(.02,.98,.55),pilot:V(-.64,.82,0),bike:V(.16,1.73,1.66),stack:V(.06,2.53,1.51),dog:V(-.10,2.95,1.50),candy:V(.12,2.49,1.51)};
+  const toys=[bear,king], toyCenters=[.25,.23], toySizes=[.63,.49];
+  const hover=[V(-.40,.57,-.04),V(1.11,.65,-.56)];
+  const projected=V(0,0,0);
+  function poseToys(t,progress,motion){
+    toys.forEach((toy,i)=>{
+      const p=progress[i],e=p*p*(3-2*p),angle=2.4*t+i*2.2;
+      const bob=motion?.043*Math.sin(angle):0;
+      const home=hover[i],lift=progress[0]*progress[0]*(3-2*progress[0]);
+      const stack=i===1?lift:0;
+      toy.position.set(home.x*(1-e)-.058*stack*e,
+        (home.y+bob)*(1-e)+(.065+.432*stack)*e+.24*Math.sin(Math.PI*p),
+        home.z*(1-e));
+      if(i===1&&p===1)toy.position.y+=.32*Math.sin(Math.PI*progress[0]);
+      toy.rotation.z=(motion?.055*Math.sin(angle):0)*(1-e);
+      toy.rotation.y=(i===0?-.18:-.42)*(1-e);
+      toy.scale.setScalar(1.16+(1-e)*(i===0?.04:.40));
+    });
+  }
   let width=1,height=1,prevW=0,prevH=0;const camPos=V(0,0,0),look=V(0,0,0),dogPoint=V(0,0,0);
   function resize(){
     width=canvas.clientWidth;height=canvas.clientHeight;
@@ -233,7 +253,7 @@ function buildFlight(canvas) {
     prevW=width;prevH=height;camera.aspect=width/Math.max(1,height);camera.updateProjectionMatrix();
     renderer.setPixelRatio(Math.min(devicePixelRatio,1.45,Math.sqrt(980000/(width*height))));renderer.setSize(width,height,false);
   }
-  function render(t,dt,shot,orbit,answer,motion,snap){
+  function render(t,dt,shot,orbit,answer,motion,snap,progress){
     resize();
     const wobble=motion?1:.2,beat=t*5.5;
     craft.position.y=.077*Math.sin(t*.93)*wobble;craft.rotation.z=.018*Math.sin(t*.71)*wobble;craft.rotation.x=.026*Math.sin(t*.57)*wobble;
@@ -251,7 +271,8 @@ function buildFlight(canvas) {
     ears.forEach((ear,i)=>{ear.rotation.x=(i?1:-1)*(.1+.13*Math.cos(beat));ear.rotation.z=.09*Math.sin(beat+.8)});
     eyes.forEach(g=>g.scale.y=1-.90*Math.max(0,(Math.cos(t*1.48+2)-.985)/.015));
     jaw.rotation.z=-answer*(.23+.22*Math.sin(t*17));scarf.rotation.z=.14*Math.sin(t*6);
-    sweets.visible=shot.key==='candy'||(answer>.02&&shot.key==='dog');sweets.rotation.y=t*.58;
+    poseToys(t,progress,motion);
+    sweets.visible=shot.key==='candy';sweets.rotation.y=t*.58;
     sky.rotation.y=.018*t*wobble;
     craft.updateMatrixWorld(true);
     const target=craft.localToWorld(targets[shot.key].clone());
@@ -260,8 +281,14 @@ function buildFlight(canvas) {
     const dest=V(Math.cos(el)*Math.cos(az),Math.sin(el),Math.cos(el)*Math.sin(az)).multiplyScalar(distance).add(target);
     const blend=snap?1:1-Math.exp(-dt*4.5);
     camPos.lerp(dest,blend);look.lerp(target,blend);camera.position.copy(camPos);camera.lookAt(look);camera.updateMatrixWorld();renderer.render(scene,camera);
-    head.getWorldPosition(dogPoint);dogPoint.y+=.37;dogPoint.project(camera);
-    return {x:(dogPoint.x*.5+.5)*width,y:(.5-dogPoint.y*.5)*height,visible:dogPoint.z<1&&dogPoint.z>0};
+    const hits=toys.map((toy,i)=>{
+      projected.set(0,toyCenters[i],0);toy.localToWorld(projected);
+      const size=height*toySizes[i]*toy.scale.x/(2*Math.tan(camera.fov*pi/360)*camera.position.distanceTo(projected));
+      projected.project(camera);
+      return {x:(projected.x*.5+.5)*width,y:(.5-projected.y*.5)*height,size,visible:projected.z>0&&projected.z<1&&Math.abs(projected.x)<1&&Math.abs(projected.y)<1};
+    });
+    head.getWorldPosition(dogPoint);dogPoint.y-=.24;dogPoint.project(camera);
+    return {x:(dogPoint.x*.5+.5)*width,y:(.5-dogPoint.y*.5)*height,visible:dogPoint.z<1&&dogPoint.z>0,hits};
   }
   return {render};
 }

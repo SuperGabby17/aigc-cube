@@ -1,13 +1,17 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#a5d7de"><title>AIGC先锋学会</title><link rel="stylesheet" href="flight.css?v=full-flight-2"></head>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#a5d7de"><title>AIGC先锋学会</title><link rel="stylesheet" href="flight.css?v=landing-1"></head>
 <body>
 <main id="stage" aria-label="云海中的双翼机与骑车的小狗">
   <canvas id="sky" tabindex="0" aria-label="三维飞行场景，拖动环绕，双指或滚轮缩放"></canvas>
+  <div id="toys" role="group" aria-label="点一只浮空动物，放到小狗的托盘上">
+    <button class="toy" id="bear" aria-label="把小白熊放到盘子上" hidden></button>
+    <button class="toy" id="king" aria-label="把戴帽子的小动物放到盘子上" hidden></button>
+  </div>
   <div id="intro" role="status">小狗正在登机…</div>
   <div id="reply" hidden><span>小狗说</span><strong id="words" aria-live="polite" aria-atomic="true"></strong></div>
 </main>
 <nav class="flight-tools" aria-label="飞行互动">
- <button id="ask" aria-label="听小狗说话，从第一句开始" title="听小狗说话"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 1-8 8H9l-4 2 1-5a8 8 0 1 1 14-5Z"/><path d="M8.5 10.5h.1m3.4 0h.1m3.4 0h.1"/></svg></button>
+ <button id="replay" aria-label="重新放置两只动物" title="重新放置两只动物"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a8 8 0 1 1 2 6M4 5v6h6"/></svg></button>
  <button id="sound" aria-pressed="false" aria-label="开启声音" title="声音"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path id="soundWave" d="m17 9 5 6m0-6-5 6"/></svg></button>
  <button id="shotsOpen" aria-label="打开播放选项" aria-haspopup="dialog" title="播放选项"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button>
 </nav>
@@ -17,7 +21,7 @@
  <table><caption>袋里的糖果数量</caption><thead><tr><th>形状</th><th>苹果</th><th>桃子</th><th>西瓜</th></tr></thead><tbody><tr><th>圆形</th><td>7</td><td>9</td><td>8</td></tr><tr><th>星形</th><td>7</td><td>6</td><td>4</td></tr></tbody></table>
  <p><b>至少取几颗，才能保证选出一颗苹果糖和一颗桃子糖，而且两颗形状不同？</b></p>
  <details><summary>查看糖果题答案</summary><p>21 颗。取 12 颗星形糖，一定同时有苹果味和桃子味。再取 9 颗圆形糖，至少有一颗是苹果味或桃子味，能与另一种口味的星形糖配对。</p></details>
- <button class="ask" id="puzzleAsk">听小狗介绍学会</button>
+ <button class="ask" id="puzzleAsk">回到小狗的托盘</button>
  </section><nav id="shotList" aria-label="选择镜头" hidden></nav></dialog>
-<script defer src="engine.js"></script><script defer src="scene.js"></script><script defer src="flight.js?v=full-flight-2"></script>
+<script defer src="engine.js"></script><script defer src="scene.js?v=landing-1"></script><script defer src="stills/tray-layout.js"></script><script defer src="flight.js?v=landing-1"></script>
 </body></html>
