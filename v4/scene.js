@@ -35,8 +35,12 @@ function buildFlight(canvas) {
       if(m.isGroup){bake(m);continue}
       if(m.userData.tone===undefined)continue;
       m.updateMatrix();const copy=m.geometry.clone().applyMatrix4(m.matrix),offset=pos.length/3;
-      const p=copy.attributes.position,n=copy.attributes.normal,t=new T.Color(m.userData.tone);
-      for(let i=0;i<p.count;i++){pos.push(p.getX(i),p.getY(i),p.getZ(i));normal.push(n.getX(i),n.getY(i),n.getZ(i));color.push(t.r,t.g,t.b)}
+      const p=copy.attributes.position,n=copy.attributes.normal,t=new T.Color(m.userData.tone),tint=copy.attributes.color;
+      for(let i=0;i<p.count;i++){
+        pos.push(p.getX(i),p.getY(i),p.getZ(i));normal.push(n.getX(i),n.getY(i),n.getZ(i));
+        if(tint)color.push(tint.getX(i)*t.r,tint.getY(i)*t.g,tint.getZ(i)*t.b);
+        else color.push(t.r,t.g,t.b);
+      }
       for(let i=0;i<(copy.index?.count??p.count);i++)index.push(offset+(copy.index?copy.index.getX(i):i));
       g.remove(m);copy.dispose();
     }
@@ -160,14 +164,75 @@ function buildFlight(canvas) {
     const leg=group(bike,-.16,.66,side*.141),shin=group(bike,0,0,side*.151),paw=group(bike,0,0,side*.160);
     legs.push({leg,shin,paw});
     oval(leg,0,-.11,0,.082,.14,.064,hound);oval(shin,0,-.11,0,.065,.14,.057,cream);oval(paw,.021,0,0,.087,.052,.064,cream);
-    if(side===1){
-      rod(rider,[.06,.35,.142],[.32,.17,.13],.067,hound);
-      oval(rider,.354,.132,.13,.092,.063,.066,cream);
-    }else{
-      rod(rider,[-.025,.35,-.14],[-.46,.52,-.04],.070,hound);
-      rod(rider,[-.46,.52,-.04],[-.54,.86,.10],.062,hound);
-      oval(rider,-.54,.90,.11,.094,.074,.083,cream);
+  }
+  // Cross-sections run continuously from the shoulder through the bent wrist
+  // into the palm. Each section gives its centre, two radii and fur colour.
+  function forepaw(sections,acrossPalm){
+    const sides=16,points=[],colors=[],faces=[];
+    const centers=sections.map(([x,y,z])=>V(x,y,z));
+    const across=V(...acrossPalm);
+    for(let row=0;row<sections.length;row++){
+      const j=sections.length-1-row;
+      const center=centers[j],section=sections[j],tint=new T.Color(section[5]);
+      const tangent=centers[Math.max(j-1,0)].clone()
+        .sub(centers[Math.min(j+1,centers.length-1)]).normalize();
+      // Transport the palm-width axis along the bend so the wrist cannot twist.
+      across.addScaledVector(tangent,-across.dot(tangent)).normalize();
+      const depth=tangent.clone().cross(across);
+      for(let k=0;k<sides;k++){
+        const a=tau*k/sides,point=center.clone()
+          .addScaledVector(across,section[3]*Math.cos(a))
+          .addScaledVector(depth,section[4]*Math.sin(a));
+        points.push(point.x,point.y,point.z);colors.push(tint.r,tint.g,tint.b);
+        if(row){
+          const prev=(row-1)*sides+k,next=(row-1)*sides+(k+1)%sides;
+          faces.push(prev,next,prev+sides,next,next+sides,prev+sides);
+        }
+      }
     }
+    const end=(centers.length-1)*sides;
+    for(let i=1;i<sides-1;i++)faces.push(0,i+1,i,end,end+i,end+i+1);
+    const geometry=new T.BufferGeometry();
+    geometry.setAttribute('position',new T.Float32BufferAttribute(points,3));
+    geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+    geometry.setIndex(faces);geometry.computeVertexNormals();
+    part(rider,geometry,0,0,0,1,1,1,0xffffff);
+  }
+  // Raised foreleg. The last sections broaden horizontally under the tray.
+  forepaw([
+    [-.035,.315,-.120,.058,.066,hound],[-.125,.336,-.139,.108,.109,hound],
+    [-.238,.331,-.101,.107,.101,hound],[-.371,.327,-.022,.088,.087,hound],
+    [-.503,.352,.060,.079,.081,hound],[-.574,.396,.112,.082,.086,hound],
+    [-.607,.464,.142,.080,.081,hound],[-.610,.551,.147,.072,.075,hound],
+    [-.602,.643,.132,.062,.068,hound],[-.596,.717,.120,.060,.064,0xd79b66],
+    [-.595,.761,.120,.061,.061,0xf2d0a5],[-.596,.800,.132,.065,.064,cream],
+    [-.600,.837,.152,.077,.070,cream],[-.603,.863,.182,.094,.068,cream],
+    [-.597,.880,.214,.107,.060,cream],[-.587,.889,.247,.108,.048,cream],
+    [-.578,.893,.271,.086,.037,cream],[-.572,.894,.288,.045,.028,cream]
+  ],[Math.cos(.20),0,-Math.sin(.20)]);
+  // Four rounded digits fan out towards the rim, with pads on the contact side.
+  const trayPalm=group(rider,-.587,.895,.243);
+  trayPalm.rotation.y=.20;
+  oval(trayPalm,0,.028,.014,.091,.031,.075,0xdba985);
+  for(let i=0;i<4;i++){
+    const offset=(i-1.5)*.054,outer=Math.abs(i-1.5),reach=.108-.023*outer;
+    const digit=group(trayPalm,offset,-.002,reach);
+    digit.rotation.y=offset*2.0;digit.rotation.x=-.28;
+    oval(digit,0,0,0,.037,.048,.080,cream);
+    oval(digit,0,.032,.031,.024,.016,.040,0xe5b797);
+  }
+  // The other forepaw folds over the bicycle grip.
+  forepaw([
+    [.022,.328,.121,.060,.062,hound],[.082,.332,.159,.088,.091,hound],
+    [.153,.290,.180,.083,.078,hound],[.204,.236,.190,.072,.071,hound],
+    [.239,.203,.190,.069,.069,hound],[.291,.179,.184,.060,.062,hound],
+    [.322,.163,.177,.055,.056,0xdfad7e],[.347,.148,.167,.058,.057,cream],
+    [.373,.128,.151,.070,.061,cream],[.396,.110,.137,.068,.052,cream],
+    [.409,.102,.134,.050,.040,cream]
+  ],[0,0,1]);
+  for(let i=0;i<4;i++){
+    const offset=(i-1.5)*.032;
+    oval(rider,.423-Math.abs(offset)*.18,.081,.135+offset,.033,.047,.026,cream).rotation.z=.28;
   }
   // Both toys share the tray's moving frame, but can land independently.
   const rack=group(rider,-.54,.97,.11);

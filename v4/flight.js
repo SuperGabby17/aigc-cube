@@ -52,7 +52,7 @@
     if(!low)return;
     canvas.style.backgroundRepeat='no-repeat';canvas.style.backgroundPosition='center';
     if(index!==trayShot){
-      canvas.style.backgroundSize='cover';canvas.style.backgroundImage='url("stills/'+(index+1)+'.webp")';
+      canvas.style.backgroundSize='cover';canvas.style.backgroundImage='url("stills/'+(index+1)+'.webp?v=paws-1")';
       sprites.forEach(img=>img.hidden=true);
     }
   }
@@ -60,7 +60,7 @@
     const w=canvas.clientWidth,h=canvas.clientHeight,layout=trayStills[w>h?'wide':'tall'];
     const scale=Math.min(Math.max(w/layout.w,h/layout.h),1.18*Math.min(w/layout.w,h/layout.h));
     const x0=(w-layout.w*scale)/2,y0=(h-layout.h*scale)/2;
-    canvas.style.backgroundImage='url("stills/tray-'+layout.name+'.webp")';
+    canvas.style.backgroundImage='url("stills/tray-'+layout.name+'.webp?v=paws-1")';
     canvas.style.backgroundSize=layout.w*scale+'px '+layout.h*scale+'px';
     const hits=layout.toys.map(({air,base,stack,image},i)=>{
       const p=progress[i],e=p*p*(3-2*p),raise=i===1?progress[0]*progress[0]*(3-2*progress[0]):0;
