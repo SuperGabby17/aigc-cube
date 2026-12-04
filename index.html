@@ -53,7 +53,7 @@ body{display:grid;place-items:center;background:#0b0d1c}
 <script>
 {const v=document.getElementById('film'),net=navigator.connection;
 const lite=net&&(net.saveData||/2g/.test(net.effectiveType)||(net.downlink>0&&net.downlink<1.25));
-v.src='film/cut-1/'+(matchMedia('(orientation:landscape)').matches?'w':'p')+'-'+(lite?'mid':'full')+'.mp4';
+v.src='film/cut-1/'+(matchMedia('(orientation:landscape)').matches?'w':'p')+'-'+(lite?'mid':'full-r2')+'.mp4';
 v.load();}
 </script>
 <canvas id="frames" hidden aria-hidden="true"></canvas>
@@ -75,7 +75,7 @@ async function makeStreetDecoder(base,canvas,signal,onFailure){
   const bytes=new Uint8Array(meta.length),samples=[],keys=new Set(meta.keys);
   let pos=meta.start;
   meta.samples.forEach(([frame,size],i)=>{samples.push({frame,pos,size,key:keys.has(i)});pos+=size;});
-  let received=0,next=-1,wanted=-1,shown=-1,closed=false;
+  let next=-1,wanted=-1,shown=-1,closed=false;
   const pending=new Map(),ctx=canvas.getContext('2d',{alpha:false});
   const decoder=new VideoDecoder({output(frame){
     const n=Math.round(frame.timestamp*30/1e6);
@@ -85,19 +85,36 @@ async function makeStreetDecoder(base,canvas,signal,onFailure){
   function close(){if(closed)return;closed=true;drop();if(decoder.state!=='closed')decoder.close();}
   signal.addEventListener('abort',close,{once:true});
   if(signal.aborted){close();throw Error('cancelled');}
-  (async()=>{
-    const res=await fetch(base+'.mp4',{signal,cache:'force-cache'});
-    if(!res.ok)throw Error('movie');
-    if(res.body?.getReader){
-      const reader=res.body.getReader();while(true){const part=await reader.read();if(part.done)break;bytes.set(part.value,received);received+=part.value.length;}
-    }else{bytes.set(new Uint8Array(await res.arrayBuffer()));received=bytes.length;}
-    if(received!==bytes.length)throw Error('incomplete movie');
-  })().catch(()=>{if(!closed&&!signal.aborted)onFailure();});
+  const ready=new Set(),flight=new Set();
+  let failed=false;
+  function groupFor(frame){
+    let g=meta.keys.length-1;while(g>0&&samples[meta.keys[g]].frame>frame)g--;return g;
+  }
+  async function fill(g){
+    if(closed||failed||g>=meta.keys.length||ready.has(g)||flight.has(g)||flight.size>=2)return;
+    flight.add(g);
+    try{
+      const from=samples[meta.keys[g]].pos;
+      const to=g+1===meta.keys.length?meta.length:samples[meta.keys[g+1]].pos;
+      const res=await fetch(base+'.mp4?g='+g,{headers:{Range:'bytes='+from+'-'+(to-1)},signal});
+      const block=new Uint8Array(await res.arrayBuffer());
+      if(res.status===200 && block.length===meta.length){
+        bytes.set(block);meta.keys.forEach((_,i)=>ready.add(i));
+      }else if(res.status===206 && block.length===to-from
+        && res.headers.get('content-range')?.startsWith('bytes '+from+'-')){
+        bytes.set(block,from);ready.add(g);
+      }else throw Error('invalid GOP range');
+    }catch(_){if(!closed&&!failed&&!signal.aborted){failed=true;onFailure();}}
+    finally{flight.delete(g);}
+  }
   return {mode:'decoded',close,draw(t){
     if(closed)return false;
     const frame=Math.min(203,Math.floor(t*30));
+    const group=groupFor(frame);
+    fill(group);if(ready.has(group))fill(group+1);
+    if(!ready.has(group))return false;
     if(frame===shown)return true;
-    if(next<0||frame<wanted||frame>next+18){
+    if(next<0||frame<wanted||next<meta.keys[group]||frame>next+28){
       if(decoder.state==='configured')decoder.reset();drop();decoder.configure(config);
       let i=meta.keys.length-1;while(i>0&&samples[meta.keys[i]].frame>frame)i--;
       next=meta.keys[i];shown=-1;
@@ -105,7 +122,7 @@ async function makeStreetDecoder(base,canvas,signal,onFailure){
     wanted=frame;
     for(const [i,f] of pending)if(i<frame){f.close();pending.delete(i);}
     while(next<samples.length && samples[next].frame<=frame+12 && decoder.decodeQueueSize<11){
-      const s=samples[next];if(s.pos+s.size>received)break;
+      const s=samples[next];if(!ready.has(groupFor(s.frame)))break;
       decoder.decode(new EncodedVideoChunk({type:s.key?'key':'delta',timestamp:Math.round(s.frame*1e6/30),
         data:bytes.subarray(s.pos,s.pos+s.size)}));next++;
       if(next===samples.length)decoder.flush().catch(()=>{});
@@ -130,6 +147,7 @@ const tour = (() => {
   let framePlayer=null,shot=-1,hit=null,prevHit='',tier='',videoClock=-1,nativePaint=0,lastSeek=-5000;
   let decodeAbort=null, loading=false, framePainted=0, denied=false;
   let manualFocus=false,opening=null,wakeTimer=0,playRequest=null;
+  const clip=(k,t)=>folder+k+'-'+(t==='full'?'full-r2':t);
   function decodeTracks(str){
     const raw=Uint8Array.from(atob(str),c=>c.charCodeAt(0)),data=new DataView(raw.buffer),frames=[];
     for(let i=0;i<raw.length;){const points=[],count=raw[i++];
@@ -200,7 +218,7 @@ const tour = (() => {
       const failed=()=>{if(token!==generation||controller.signal.aborted)return;
         controller.abort();framePlayer=null;loading=false;requestFrames(true);};
       try{
-        const decoder=await makeStreetDecoder(folder+k+'-'+tier,canvas,controller.signal,failed);
+        const decoder=await makeStreetDecoder(clip(k,tier),canvas,controller.signal,failed);
         if(token!==generation||isNative||controller.signal.aborted){controller.abort();return;}
         framePlayer=decoder;return;
       }catch(_){if(token!==generation||controller.signal.aborted)return;controller.abort();}
@@ -229,12 +247,12 @@ const tour = (() => {
     finally{if(token===generation)loading=false;}
   }
   function play(){
-    if(!kind||modal||document.hidden||playRequest||film.error)return;
+    if(!kind||modal||document.hidden||playRequest||film.error||denied)return;
     const token=generation;
     try{
       const promise=film.play();if(!promise)return;
       playRequest=promise;
-      promise.catch(err=>{if(token===generation&&err.name!=='AbortError'){denied=true;requestFrames();}})
+      promise.catch(err=>{if(token===generation&&err.name!=='AbortError'){denied=true;film.pause();film.removeAttribute('src');film.load();requestFrames();}})
         .finally(()=>{if(playRequest===promise)playRequest=null;});
     }catch(_){requestFrames();}
   }
@@ -246,7 +264,7 @@ const tour = (() => {
     if(modal||document.hidden||isNative)return;
     if(!denied&&!film.error&&tier==='full'&&film.readyState<3){
       tier='mid';scene.dataset.quality=tier;playRequest=null;
-      film.src=folder+kind+'-mid.mp4';film.load();play();
+      film.src=clip(kind,'mid')+'.mp4';film.load();play();
       clearTimeout(wakeTimer);wakeTimer=setTimeout(requestFrames,1600);
     }else requestFrames();
   }
@@ -287,9 +305,9 @@ const tour = (() => {
     tier=(net&&(net.saveData||/2g/.test(net.effectiveType)||(net.downlink>0&&net.downlink<1.25)))?'mid':'full';
     scene.dataset.quality=tier;scene.dataset.kind=k;
     fallbackPaint();locate(time);
-    const url=folder+k+'-'+tier+'.mp4';
+    const url=clip(k,tier)+'.mp4';
     if(film.getAttribute('src')!==url){film.src=url;film.load();}
-    wakeTimer=setTimeout(recoverBuffer,2100);start();
+    wakeTimer=setTimeout(recoverBuffer,2900);start();
   }
   function show(atEnd){
     if(modal)return;modal=true;ended=atEnd;cancelAnimationFrame(raf);raf=0;
@@ -325,7 +343,10 @@ const tour = (() => {
     if(document.hidden){cancelAnimationFrame(raf);raf=0;film.pause();}
     else if(!modal){if(!isNative)requestFrames();start();}
   });
-  document.addEventListener('WeixinJSBridgeReady',play);
+  document.addEventListener('WeixinJSBridgeReady',()=>{
+    if(denied&&!modal){denied=false;film.src=clip(kind,tier)+'.mp4';film.load();}
+    play();
+  });
   window.addEventListener('resize',configure);window.addEventListener('pageshow',start);
   configure();
   return {still(k,i,url){stills[k][i]=url;}};
