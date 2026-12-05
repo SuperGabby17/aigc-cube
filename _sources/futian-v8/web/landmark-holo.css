@@ -1,0 +1,71 @@
+#landmarkAim, #landmarkProjection {
+  position: absolute;
+  pointer-events: none;
+  left: 50%;
+  z-index: 4;
+}
+#landmarkAim {
+  top: 50%;
+  display: none;
+  width: 4px;
+  height: 4px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: #e0fbf4;
+  box-shadow: 0 0 0 1px #103130ac, 0 0 5px #36d7e2;
+}
+.motion-roam.walking #landmarkAim { display: block; }
+#landmarkProjection {
+  top: calc(50% - 20px);
+  transform: translate(-50%, -100%);
+  width: max-content;
+  max-width: min(78vw, 28em);
+  box-sizing: border-box;
+  padding: .55em 1.05em;
+  border: 1px solid #8ce9e5a3;
+  border-radius: 2px;
+  color: #e0fffb;
+  background: repeating-linear-gradient(0deg, transparent 0 3px, #a0fff907 3px 4px), linear-gradient(115deg, #0d2a38ed, #143542dc);
+  font: 600 clamp(15px, 2vw, 21px)/1.4 system-ui, sans-serif;
+  text-align: center;
+  letter-spacing: .08em;
+  text-shadow: 0 0 7px #70efe877;
+  box-shadow: inset 3px 0 #b0ffed, 0 0 14px #43d9e327;
+  animation: landmark-signal 2s ease both;
+}
+#landmarkProjection[hidden] { display:none; }
+#landmarkProjection::after {
+  content: "";
+  position: absolute;
+  top: 100%; left: 50%;
+  height: 16px;
+  border-left: 1px solid #9affeaad;
+}
+@keyframes landmark-signal {
+  0% { opacity: 0; transform: translate(-50%, calc(-100% + 5px)); }
+  9%, 81% { opacity: 1; transform: translate(-50%, -100%); }
+  100% { opacity: 0; transform: translate(-50%, calc(-100% - 2px)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #landmarkProjection { animation: none; }
+}
+#coursePanel {
+  box-sizing: border-box;
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(340px, calc(100vw - 32px));
+  max-height: calc(100dvh - 28px);
+  overflow: auto;
+  padding: 16px 22px 21px;
+  color: #ecf8f7;
+  background: #10232b;
+  border: 1px solid #699893;
+  border-radius: 12px;
+}
+#coursePanel::backdrop { background: #030a10ae; }
+#coursePanel header { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+#coursePanel h2 { font-size:1.2rem; margin:0; }
+#courseClose { font: 27px/1 system-ui; padding:0; width:44px; height:44px; background:transparent; color:#d5e5e4; border:0; cursor:pointer; }
+#coursePanel p { margin:1px 0 16px; font:400 15px/1.6 system-ui,sans-serif; color:#c0d8db; }
+#courseQr { display:block; box-sizing:border-box; margin:0 auto; width:min(100%, 240px, 54dvh); height:auto; padding:8px; border-radius:4px; background:white; -webkit-touch-callout:default; user-select:auto; }

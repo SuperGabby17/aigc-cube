@@ -1,0 +1,9 @@
+{
+  "name": "futian-rain-city",
+  "version": "1.0.43",
+  "private": true,
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "pako": "0.2.9"
+  }
+}

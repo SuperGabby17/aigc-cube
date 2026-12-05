@@ -1,0 +1,11 @@
+Car Concept
+Model and textures by Eric Chadwick, © 2024 Darmstadt Graphics Group GmbH.
+The source was developed from a public-domain vehicle model by Unity Fan.
+
+Source and asset information:
+https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept
+License:
+Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Adaptation for this scene: exterior geometry was selected, simplified, re-centered and quantized. New paint, dark glazing, emissive lighting and instance-based traffic were added. Original logo textures and other textures are omitted. No affiliation or endorsement is implied.

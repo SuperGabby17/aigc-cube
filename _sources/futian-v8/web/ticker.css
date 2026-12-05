@@ -1,0 +1,16 @@
+.ticker-editor{--ticker-ink:#82dcd3;color:#ebf3e9;color-scheme:dark;background:linear-gradient(145deg,#1d3033,#101c24 80%);border:1px solid #546d71;border-radius:8px;padding:0;width:min(405px,calc(100% - 28px));max-height:calc(100dvh - 24px);overflow:auto;box-shadow:0 20px 80px #0009}
+.ticker-editor::backdrop{background:#03101cc9}
+.ticker-editor form{display:grid;gap:8px;padding:22px}
+.ticker-editor header,.ticker-editor footer,.ticker-meta{position:static;display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0;padding:0;pointer-events:auto}
+.ticker-editor header{border-bottom:1px solid #405557;padding-bottom:12px;margin-bottom:7px}
+.ticker-editor h2{font-size:21px;line-height:1.3;letter-spacing:.035em;margin:0;font-weight:600}
+.ticker-editor label{font-size:13px;color:#bed0cb}.ticker-editor label[for=ticker-input]{margin-top:7px}
+.ticker-editor input,.ticker-editor select{height:43px;border-radius:3px;border:1px solid #53696b;background:#102027;color:#f1f5ed;padding:0 11px;min-width:0;width:100%;font:inherit;font-size:16px}
+.ticker-editor input:focus,.ticker-editor select:focus{outline:2px solid var(--ticker-ink);outline-offset:1px}
+.ticker-editor .ticker-meta,.ticker-editor output{font-size:12px;color:#a7bab6}
+.ticker-editor input[aria-invalid=true]{border-color:#e89d99}
+.ticker-editor button{border-radius:3px;min-height:40px;font-size:14px}
+.ticker-editor .ticker-close{padding:0;min-width:38px;font-size:27px;font-weight:300;line-height:1;color:#eaf2e5}
+.ticker-editor footer{margin-top:13px}.ticker-editor .ticker-reset{color:#cedcd5;text-decoration:underline;text-underline-offset:4px}
+.ticker-editor .ticker-submit{padding:0 17px;background:var(--ticker-ink);color:#0b2028;font-weight:650}
+.ticker-editor button:disabled{opacity:.4;cursor:default}

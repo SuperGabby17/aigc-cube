@@ -1,0 +1,50 @@
+The MIT License
+
+Copyright © 2010-2023 three.js authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+Car Concept
+Model and textures by Eric Chadwick, © 2024 Darmstadt Graphics Group GmbH.
+The source was developed from a public-domain vehicle model by Unity Fan.
+
+Source and asset information:
+https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept
+License:
+Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Adaptation for this scene: exterior geometry was selected, simplified, re-centered and quantized. New paint, dark glazing, emissive lighting and instance-based traffic were added. Original logo textures and other textures are omitted. No affiliation or endorsement is implied.
+
+The distant city belt is a procedural artistic extension beyond the mapped neighbourhood.
+MOCAUP architecture reference: Coop Himmelb(l)au. The model and the banner for the historical Architecture of Possibility exhibition are original interpretations. https://coop-himmelblau.cn/projects/museum-of-contemporary-art-planning-exhibition-mocape/ https://www.zaha-hadid.com/2025/12/17/architecture-of-possibility-zaha-hadid-architects/
+Civic landscape reference: https://cgj.sz.gov.cn/xsmh/gysz/csgy/content/post_10774700.html . The plaza materials, planting details, aviation lamps and city light choreography are artistic reconstructions.
+The Shenzhen blue-and-white taxi, autonomous shuttle and tram are original interpretations, referenced against https://www.szbus.com.cn/Busdynamicsdetails/173.html and https://www.szmc.net/szmc_m/shentieyunying/youguidianche/gongsigaikuang1/ . The elevated Futian tram line and its stations, aerial traffic and activity choreography are fictional.
+The four dark-green newspaper stands and printed covers are original artwork placed near surveyed footpaths. Historical typology: https://www.szft.gov.cn/bmxx/qcgzfj/gzdt/content/post_10789880.html .
+AIGC / 先鋒學會: user-supplied wordmark, sampled from the supplied artwork. Facade illumination and laser choreography are original.
+Map data © OpenStreetMap contributors. Derived data available from the scene selector credits under ODbL 1.0. https://www.openstreetmap.org/copyright
+The civic roof is cut around the two mapped tower footprints. Podium glazing, interior lighting, bridge sections, paved approaches and entrance details are visual reconstructions fitted to the recorded footprints, adjacent roads and platform levels.
+The hospital is reconstructed from OpenStreetMap footprints and public hospital exterior views, including https://www.sz.gov.cn/hospital/ssyy/szetyy/content/post_9384153.html . Its fixtures, signage and night lighting are original interpretations.
+The summit statue is an original Blender reconstruction. The cropped, recolored patina and face texture is adapted from a public-domain photograph by Brücke-Osteuropa (2009), https://commons.wikimedia.org/wiki/File:Deng_Xiaoping_statue_in_Shenzhen.JPG . Terrace layout uses OpenStreetMap. Monument dimensions and inscriptions: https://www.sz.gov.cn/szstory/202303/content/post_10474783.html . Plants, visitor choreography, and rail details are reconstructed.
+Terrain data: Mapzen Terrain Tiles, derived from public digital elevation datasets; https://registry.opendata.aws/terrain-tiles/ . Lianhua Park cover, lake, and footpath geometry: © OpenStreetMap contributors. Rooftop and park planting are artistic interpretations. Youth Palace metal finishes, stone-cutting patterns, tactile paving, and bicycle circulation are visual interpretations based on the mapped district.
+Western skyline, road centerlines, plazas and vegetation polygons derived from OpenStreetMap contributors, ODbL 1.0. Landmark detail meshes authored in Blender. The night show, facade projection, vegetation and interpolated wayfinding are artistic interpretations. Civic-axis and Ping An reference: https://cgj.sz.gov.cn/xsmh/szdg/szdg/content/post_8529401.html
+Sky: Overcast Soil (Pure Sky), CC0, by Poly Haven, with original procedural storm layers, lunar mist and a fictional civil aircraft flight path. https://polyhaven.com/a/overcast_soil_puresky
+Reflection probe captured from this original 3D streetscape. All illuminated storefront interiors and fictional LED advertisements are artistic designs.
+Asphalt: adapted Poly Haven Asphalt 04, CC0. https://polyhaven.com/a/asphalt_04
+Facade image credits, authors, license links and adaptations are in each building record. Wikimedia Commons CC0 and CC BY-SA 4.0. Derived photo textures from the CC0 sources are perspective-corrected and cropped. Resized CC BY-SA 4.0 photographs remain CC BY-SA 4.0. https://creativecommons.org/licenses/by-sa/4.0/
